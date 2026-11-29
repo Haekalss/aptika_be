@@ -21,22 +21,7 @@ class SmkiAsetSdmController extends Controller
         $query = SmkiAsetSdm::with(['pelatihans', 'unitKerja'])->orderByDesc('id');
 
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-
-            $query->where(function ($q) use ($search, $nameCol) {
-                $q->where('nama', 'like', "%{$search}%")
-                    ->orWhere('nip', 'like', "%{$search}%")
-                    ->orWhere('jabatan', 'like', "%{$search}%")
-                    ->orWhere('jabatan_smki', 'like', "%{$search}%")
-                    ->orWhereHas('unitKerja', function ($u) use ($search, $nameCol) {
-                        $u->where($nameCol, 'like', "%{$search}%");
-                    });
-
-                // Pencarian kode aset, mis. "SDM-001" atau "sdm1" => id 1
-                if (preg_match('/^sdm-?0*(\d+)$/i', $search, $m)) {
-                    $q->orWhere('id', (int) $m[1]);
-                }
-            });
+            $this->applySearchFilter($query, trim((string) $request->input('search')), $nameCol);
         }
 
         if ($request->filled('pangkat_golongan')) {
@@ -128,23 +113,41 @@ class SmkiAsetSdmController extends Controller
     public function store(Request $request)
     {
         $validated = $this->validatePayload($request);
-
-        $asetSdm = DB::transaction(function () use ($validated) {
-            $asetSdm = SmkiAsetSdm::create(array_merge(
-                collect($validated)->except('pelatihan')->toArray(),
-                ['created_by' => auth()->id()]
-            ));
-
-            $this->syncPelatihan($asetSdm, $validated['pelatihan'] ?? []);
-
-            return $asetSdm;
-        });
+        $asetSdm = $this->createAsetSdmWithPelatihan($validated);
 
         return response()->json([
             'success' => true,
             'message' => 'Data aset SDM baru berhasil ditambahkan!',
             'data'    => $this->transform($asetSdm->load(['pelatihans', 'unitKerja'])),
         ], 201);
+    }
+
+    private function createAsetSdmWithPelatihan(array $validated): SmkiAsetSdm
+    {
+        return DB::transaction(function () use ($validated) {
+            $payload = collect($validated)->except('pelatihan')->toArray();
+            $payload['created_by'] = auth()->id();
+            $asetSdm = SmkiAsetSdm::create($payload);
+            $this->syncPelatihan($asetSdm, $validated['pelatihan'] ?? []);
+            return $asetSdm;
+        });
+    }
+
+    private function applySearchFilter($query, string $search, string $nameCol): void
+    {
+        $query->where(function ($q) use ($search, $nameCol) {
+            $q->where('nama', 'like', "%{$search}%")
+                ->orWhere('nip', 'like', "%{$search}%")
+                ->orWhere('jabatan', 'like', "%{$search}%")
+                ->orWhere('jabatan_smki', 'like', "%{$search}%")
+                ->orWhereHas('unitKerja', function ($u) use ($search, $nameCol) {
+                    $u->where($nameCol, 'like', "%{$search}%");
+                });
+
+            if (preg_match('/^sdm-?0*(\d+)$/i', $search, $m)) {
+                $q->orWhere('id', (int) $m[1]);
+            }
+        });
     }
 
     public function show($id)

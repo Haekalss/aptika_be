@@ -19,33 +19,41 @@ class BackupRestoreAttachmentService
     {
         $path = null;
         try {
-            return DB::transaction(function () use ($report, $entry, $file, $version, $user, &$path) {
-                $current = $this->lock($report, $version, $user);
-                $activity = SmkiBackupRestoreEntry::whereHas('asset', fn ($q) => $q->where('report_id', $current->id))->findOrFail($entry->id);
-                $reportCount = SmkiBackupRestoreAttachment::whereHas('entry.asset', fn ($q) => $q->where('report_id', $current->id))->count();
-                if ($activity->attachments()->count() >= 5 || $reportCount >= 50) {
-                    throw ValidationException::withMessages(['file' => 'Maksimal lima bukti per kegiatan dan 50 bukti per laporan.']);
-                }
-                $path = $file->store('smki/backup-restore/'.$current->id, 'local');
-                abort_unless(is_string($path) && $path !== '', 503, 'Penyimpanan bukti tidak tersedia.');
-                $attachment = $activity->attachments()->create([
-                    'uploaded_by' => $user->id, 'disk' => 'local', 'path' => $path,
-                    'original_name' => $file->getClientOriginalName(), 'mime' => $file->getMimeType(), 'size' => $file->getSize(),
-                ]);
-                $current->forceFill(['version' => $current->version + 1, 'updated_by' => $user->id])->save();
-
-                return $attachment;
-            });
+            return DB::transaction(fn () => $this->storeAttachmentInTx($report, $entry, $file, $version, $user, $path));
         } catch (Throwable $error) {
-            if (is_string($path) && $path !== '') {
-                // A failed upload has no committed owner; an outer rollback must not discard its cleanup.
-                try {
-                    DeleteBackupRestoreFiles::dispatchSync([$path]);
-                } catch (Throwable $cleanupError) {
-                    report($cleanupError);
-                }
-            }
+            $this->cleanupFailedUpload($path);
             throw $error;
+        }
+    }
+
+    private function storeAttachmentInTx(SmkiBackupRestoreReport $report, SmkiBackupRestoreEntry $entry, UploadedFile $file, int $version, User $user, ?string &$path): SmkiBackupRestoreAttachment
+    {
+        $current = $this->lock($report, $version, $user);
+        $activity = SmkiBackupRestoreEntry::whereHas('asset', fn ($q) => $q->where('report_id', $current->id))->findOrFail($entry->id);
+        $reportCount = SmkiBackupRestoreAttachment::whereHas('entry.asset', fn ($q) => $q->where('report_id', $current->id))->count();
+        if ($activity->attachments()->count() >= 5 || $reportCount >= 50) {
+            throw ValidationException::withMessages(['file' => 'Maksimal lima bukti per kegiatan dan 50 bukti per laporan.']);
+        }
+        $path = $file->store('smki/backup-restore/'.$current->id, 'local');
+        abort_unless(is_string($path) && $path !== '', 503, 'Penyimpanan bukti tidak tersedia.');
+        $attachment = $activity->attachments()->create([
+            'uploaded_by' => $user->id, 'disk' => 'local', 'path' => $path,
+            'original_name' => $file->getClientOriginalName(), 'mime' => $file->getMimeType(), 'size' => $file->getSize(),
+        ]);
+        $current->forceFill(['version' => $current->version + 1, 'updated_by' => $user->id])->save();
+
+        return $attachment;
+    }
+
+    private function cleanupFailedUpload(?string $path): void
+    {
+        if (!is_string($path) || $path === '') {
+            return;
+        }
+        try {
+            DeleteBackupRestoreFiles::dispatchSync([$path]);
+        } catch (Throwable $cleanupError) {
+            report($cleanupError);
         }
     }
 

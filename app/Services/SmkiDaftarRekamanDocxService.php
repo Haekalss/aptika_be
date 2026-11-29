@@ -197,13 +197,7 @@ class SmkiDaftarRekamanDocxService
             $rPr = null;
 
             $existingRuns = $xpath->query('w:r', $p);
-            if ($existingRuns->length > 0) {
-                $firstRun = $existingRuns->item(0);
-                $existingRPr = $xpath->query('w:rPr', $firstRun)->item(0);
-                if ($existingRPr) {
-                    $rPr = $existingRPr->cloneNode(true);
-                }
-            }
+            $rPr = $this->extractFirstRunProps($xpath, $existingRuns);
 
             foreach ($existingRuns as $run) {
                 $p->removeChild($run);
@@ -223,5 +217,14 @@ class SmkiDaftarRekamanDocxService
             $newRun->appendChild($newText);
             $p->appendChild($newRun);
         }
+    }
+
+    private function extractFirstRunProps(DOMXPath $xpath, $existingRuns)
+    {
+        if ($existingRuns->length === 0) {
+            return null;
+        }
+        $existingRPr = $xpath->query('w:rPr', $existingRuns->item(0))->item(0);
+        return $existingRPr ? $existingRPr->cloneNode(true) : null;
     }
 }

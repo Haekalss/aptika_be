@@ -117,14 +117,7 @@ class SmkiReviewHakAksesController extends Controller
             'exists' => 'Pilihan tidak tersedia pada master data.',
             'periodEnd.after_or_equal' => 'Akhir periode tidak boleh sebelum awal periode.',
         ]);
-        $validator->after(function ($validator) use ($request) {
-            $seen = [];
-            foreach ((array) $request->input('accounts', []) as $index => $account) {
-                $username = is_array($account) && is_string($account['username'] ?? null) ? mb_strtolower(trim($account['username'])) : '';
-                if ($username !== '' && isset($seen[$username])) $validator->errors()->add("accounts.$index.username", 'User ID sudah dicatat pada baris lain.');
-                $seen[$username] = true;
-            }
-        });
+        $validator->after(fn ($v) => $this->validateUniqueUsernames($v, (array) $request->input('accounts', [])));
         $input = $validator->validate();
         $system = !empty($input['objectId']) ? MasterSistemAplikasi::findOrFail($input['objectId']) : null;
         $employee = !empty($input['reviewerId']) ? Pegawai::findOrFail($input['reviewerId']) : null;
@@ -157,5 +150,17 @@ class SmkiReviewHakAksesController extends Controller
             'recorderId' => $review->recorder_id ?? 0, 'recorderName' => $review->recorder_name,
             'createdAt' => $review->created_at->toIso8601String(), 'updatedAt' => $review->updated_at->toIso8601String(),
         ]);
+    }
+
+    private function validateUniqueUsernames($validator, array $accounts): void
+    {
+        $seen = [];
+        foreach ($accounts as $index => $account) {
+            $username = is_array($account) && is_string($account['username'] ?? null) ? mb_strtolower(trim($account['username'])) : '';
+            if ($username !== '' && isset($seen[$username])) {
+                $validator->errors()->add("accounts.$index.username", 'User ID sudah dicatat pada baris lain.');
+            }
+            $seen[$username] = true;
+        }
     }
 }

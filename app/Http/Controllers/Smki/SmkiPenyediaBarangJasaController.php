@@ -7,6 +7,7 @@ use App\Models\SmkiKategoriRuangLingkup;
 use App\Models\SmkiPenyediaBarangJasa;
 use App\Models\SmkiRuangLingkup;
 use App\Services\SmkiPenyediaBarangJasaDocxService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
 class SmkiPenyediaBarangJasaController extends Controller
@@ -27,13 +28,7 @@ class SmkiPenyediaBarangJasaController extends Controller
             ->orderBy('id', 'desc');
 
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('nama_perusahaan', 'like', "%{$search}%")
-                  ->orWhere('contact_person', 'like', "%{$search}%")
-                  ->orWhere('no_kontrak', 'like', "%{$search}%")
-                  ->orWhereHas('ruangLingkup', fn($r) => $r->where('nama_ruang_lingkup', 'like', "%{$search}%"));
-            });
+            $this->applySearchFilters($query, trim((string) $request->input('search')));
         }
 
         if ($request->filled('kategori_id')) {
@@ -57,16 +52,23 @@ class SmkiPenyediaBarangJasaController extends Controller
             $items = $paginated->items();
         }
 
-        $base = SmkiPenyediaBarangJasa::query();
+        // Statistik ringkasan (satu query agregasi kondisional)
+        $stats = SmkiPenyediaBarangJasa::query()->selectRaw(
+            "COUNT(*) AS total_penyedia,
+             COALESCE(SUM(CASE WHEN berita_acara = ? THEN 1 ELSE 0 END), 0) AS ba_lengkap,
+             COALESCE(SUM(CASE WHEN berita_acara = ? THEN 1 ELSE 0 END), 0) AS ba_menunggu,
+             COUNT(DISTINCT CASE WHEN ruang_lingkup_id IS NOT NULL THEN ruang_lingkup_id END) AS scope_berbeda",
+            ['Tersedia', 'Tidak Ada']
+        )->first();
 
         return response()->json([
             'success' => true,
             'data'    => $items,
             'stats'   => [
-                'total_penyedia' => (clone $base)->count(),
-                'ba_lengkap'     => (clone $base)->where('berita_acara', 'Tersedia')->count(),
-                'ba_menunggu'    => (clone $base)->where('berita_acara', 'Tidak Ada')->count(),
-                'scope_berbeda'  => (clone $base)->whereNotNull('ruang_lingkup_id')->distinct('ruang_lingkup_id')->count('ruang_lingkup_id'),
+                'total_penyedia' => (int) ($stats->total_penyedia ?? 0),
+                'ba_lengkap'     => (int) ($stats->ba_lengkap ?? 0),
+                'ba_menunggu'    => (int) ($stats->ba_menunggu ?? 0),
+                'scope_berbeda'  => (int) ($stats->scope_berbeda ?? 0),
             ],
             'meta' => $paginated ? [
                 'current_page' => $paginated->currentPage(),
@@ -167,28 +169,9 @@ class SmkiPenyediaBarangJasaController extends Controller
             $ids = array_values(array_unique(array_filter(array_map('intval', (array) $ids))));
 
             if (!empty($ids)) {
-                // Admin memilih baris tertentu -> hanya data tersebut yang diekspor.
                 $query->whereIn('id', $ids);
             } else {
-                // Tanpa pilihan -> ekspor semua data sesuai filter aktif.
-                if ($request->filled('search')) {
-                    $search = trim($request->input('search'));
-                    $query->where(function ($q) use ($search) {
-                        $q->where('nama_perusahaan', 'like', "%{$search}%")
-                          ->orWhere('contact_person', 'like', "%{$search}%")
-                          ->orWhere('no_kontrak', 'like', "%{$search}%")
-                          ->orWhereHas('ruangLingkup', fn($r) => $r->where('nama_ruang_lingkup', 'like', "%{$search}%"));
-                    });
-                }
-                if ($request->filled('kategori_id')) {
-                    $query->where('kategori_ruang_lingkup_id', $request->input('kategori_id'));
-                }
-                if ($request->filled('ruang_lingkup_id')) {
-                    $query->where('ruang_lingkup_id', $request->input('ruang_lingkup_id'));
-                }
-                if ($request->filled('berita_acara')) {
-                    $query->where('berita_acara', $request->input('berita_acara'));
-                }
+                $this->applyRequestFilters($query, $request);
             }
 
             $items = $query->orderBy('id', 'asc')->get();
@@ -212,5 +195,38 @@ class SmkiPenyediaBarangJasaController extends Controller
                 'message' => 'Gagal mencetak dokumen. Silakan coba beberapa saat lagi. (' . $e->getMessage() . ')',
             ], 500);
         }
+    }
+
+    /**
+     * Pencarian lintas kolom + relasi memakai subquery FK (`whereIn`).
+     */
+    private function applyRequestFilters(Builder $query, Request $request): void
+    {
+        if ($request->filled('search')) {
+            $this->applySearchFilters($query, trim((string) $request->input('search')));
+        }
+        if ($request->filled('kategori_id')) {
+            $query->where('kategori_ruang_lingkup_id', $request->input('kategori_id'));
+        }
+        if ($request->filled('ruang_lingkup_id')) {
+            $query->where('ruang_lingkup_id', $request->input('ruang_lingkup_id'));
+        }
+        if ($request->filled('berita_acara')) {
+            $query->where('berita_acara', $request->input('berita_acara'));
+        }
+    }
+
+    private function applySearchFilters(Builder $query, string $search): void
+    {
+        $like = "%{$search}%";
+
+        $query->where(function (Builder $q) use ($like) {
+            $q->where('nama_perusahaan', 'like', $like)
+                ->orWhere('contact_person', 'like', $like)
+                ->orWhere('no_kontrak', 'like', $like)
+                ->orWhereIn('ruang_lingkup_id', SmkiRuangLingkup::query()
+                    ->select('id')
+                    ->where('nama_ruang_lingkup', 'like', $like));
+        });
     }
 }

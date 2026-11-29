@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\SmkiPemeriksaanCctv;
 use App\Models\SmkiPemeriksaanCctvItem;
 use App\Services\SmkiPemeriksaanCctvDocxService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class SmkiPemeriksaanCctvController extends Controller
@@ -33,24 +35,11 @@ class SmkiPemeriksaanCctvController extends Controller
     public function index(Request $request)
     {
         $query = SmkiPemeriksaanCctv::query()
-            ->withCount([
-                'items as total_cctv',
-                'items as bermasalah_count' => fn($q) => $this->applyProblemCondition($q),
-            ])
             ->orderBy('tanggal_pemeriksaan', 'desc')
             ->orderBy('id', 'desc');
 
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('perangkat_perekaman', 'like', "%{$search}%")
-                  ->orWhere('nama_pemeriksa', 'like', "%{$search}%")
-                  ->orWhereHas('items', function ($i) use ($search) {
-                      $i->where('kode_cctv', 'like', "%{$search}%")
-                        ->orWhere('nama_cctv', 'like', "%{$search}%")
-                        ->orWhere('lokasi', 'like', "%{$search}%");
-                  });
-            });
+            $this->applySearchFilters($query, trim((string) $request->input('search')));
         }
 
         if ($request->filled('lingkup')) {
@@ -58,39 +47,54 @@ class SmkiPemeriksaanCctvController extends Controller
         }
 
         if ($request->input('kondisi') === 'bermasalah') {
-            $query->whereHas('items', fn($i) => $this->applyProblemCondition($i));
+            $query->whereIn('id', $this->problemItemIds());
         } elseif ($request->input('kondisi') === 'normal') {
-            $query->whereDoesntHave('items', fn($i) => $this->applyProblemCondition($i));
+            $query->whereNotIn('id', $this->problemItemIds());
         }
 
         if ($request->filled('tanggal_dari')) {
-            $query->whereDate('tanggal_pemeriksaan', '>=', $request->input('tanggal_dari'));
+            $query->where('tanggal_pemeriksaan', '>=', Carbon::parse($request->input('tanggal_dari'))->startOfDay());
         }
         if ($request->filled('tanggal_sampai')) {
-            $query->whereDate('tanggal_pemeriksaan', '<=', $request->input('tanggal_sampai'));
+            $query->where('tanggal_pemeriksaan', '<=', Carbon::parse($request->input('tanggal_sampai'))->endOfDay());
         }
 
         $perPage = (int) $request->input('per_page', 10);
+        $counts = [
+            'items as total_cctv',
+            'items as bermasalah_count' => fn($q) => $this->applyProblemCondition($q),
+        ];
         if ($perPage === -1) {
             $items = $query->get();
+            $items->loadCount($counts);
             $paginated = null;
         } else {
             $paginated = $query->paginate($perPage);
+            $paginated->getCollection()->loadCount($counts);
             $items = $paginated->items();
         }
 
         // Statistik mengikuti scope bidang yang sama dengan daftar (BelongsToBidang).
-        $ids = SmkiPemeriksaanCctv::query()->pluck('id');
-        $itemBase = SmkiPemeriksaanCctvItem::query()->whereIn('pemeriksaan_cctv_id', $ids);
+        $itemStats = SmkiPemeriksaanCctvItem::query()
+            ->whereIn('pemeriksaan_cctv_id', $this->visiblePemeriksaanIds())
+            ->selectRaw(
+                "COUNT(*) AS total_cctv,
+                 COALESCE(SUM(CASE WHEN fungsi = ? THEN 1 ELSE 0 END), 0) AS cctv_berfungsi",
+                ['Berfungsi']
+            )
+            ->first();
+        $cctvBermasalah = $this->applyProblemCondition(
+            SmkiPemeriksaanCctvItem::query()->whereIn('pemeriksaan_cctv_id', $this->visiblePemeriksaanIds())
+        )->count();
 
         return response()->json([
             'success' => true,
             'data'    => $items,
             'stats'   => [
-                'total_pemeriksaan' => $ids->count(),
-                'total_cctv'        => (clone $itemBase)->count(),
-                'cctv_berfungsi'    => (clone $itemBase)->where('fungsi', 'Berfungsi')->count(),
-                'cctv_bermasalah'   => $this->applyProblemCondition(clone $itemBase)->count(),
+                'total_pemeriksaan' => SmkiPemeriksaanCctv::query()->count(),
+                'total_cctv'        => (int) ($itemStats->total_cctv ?? 0),
+                'cctv_berfungsi'    => (int) ($itemStats->cctv_berfungsi ?? 0),
+                'cctv_bermasalah'   => $cctvBermasalah,
             ],
             'meta' => $paginated ? [
                 'current_page' => $paginated->currentPage(),
@@ -284,5 +288,37 @@ class SmkiPemeriksaanCctvController extends Controller
                 'message' => 'Gagal mencetak dokumen. Silakan coba beberapa saat lagi. (' . $e->getMessage() . ')',
             ], 500);
         }
+    }
+
+    /**
+     * Pencarian lintas kolom + relasi memakai subquery FK (`whereIn`).
+     */
+    private function applySearchFilters(Builder $query, string $search): void
+    {
+        $like = "%{$search}%";
+
+        $query->where(function (Builder $q) use ($like) {
+            $q->where('perangkat_perekaman', 'like', $like)
+                ->orWhere('nama_pemeriksa', 'like', $like)
+                ->orWhereIn('id', SmkiPemeriksaanCctvItem::query()
+                    ->select('pemeriksaan_cctv_id')
+                    ->where(function (Builder $i) use ($like) {
+                        $i->where('kode_cctv', 'like', $like)
+                            ->orWhere('nama_cctv', 'like', $like)
+                            ->orWhere('lokasi', 'like', $like);
+                    }));
+        });
+    }
+
+    private function problemItemIds(): Builder
+    {
+        return $this->applyProblemCondition(
+            SmkiPemeriksaanCctvItem::query()->select('pemeriksaan_cctv_id')
+        );
+    }
+
+    private function visiblePemeriksaanIds(): Builder
+    {
+        return SmkiPemeriksaanCctv::query()->select('id');
     }
 }

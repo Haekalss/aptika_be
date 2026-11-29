@@ -46,18 +46,22 @@ class IdentifikasiRequest extends FormRequest
 
     public function withValidator(\Illuminate\Validation\Validator $validator): void
     {
-        $validator->after(function (\Illuminate\Validation\Validator $validator) {
-            $jenisId = $this->integer('jenisKonfigurasiId');
-            $ids = array_filter(array_map('intval', (array) $this->input('objekIds', [])));
-            if ($jenisId > 0 && $ids) {
-                $cocok = \Illuminate\Support\Facades\DB::table('smki_objeks')
-                    ->whereIn('id', $ids)
-                    ->where('jenis_konfigurasi_id', $jenisId)
-                    ->count();
-                if ($cocok !== count($ids)) {
-                    $validator->errors()->add('objekIds', 'Objek yang dipilih tidak sesuai dengan Jenis Konfigurasi.');
-                }
-            }
-        });
+        $validator->after(fn (\Illuminate\Validation\Validator $v) => $this->validateObjekJenis($v));
+    }
+
+    private function validateObjekJenis(\Illuminate\Validation\Validator $validator): void
+    {
+        $jenisId = $this->integer('jenisKonfigurasiId');
+        $ids = array_filter(array_map('intval', (array) $this->input('objekIds', [])));
+        if ($jenisId <= 0 || !$ids) {
+            return;
+        }
+        $cocok = \Illuminate\Support\Facades\DB::table('smki_objeks')
+            ->whereIn('id', $ids)
+            ->where('jenis_konfigurasi_id', $jenisId)
+            ->count();
+        if ($cocok !== count($ids)) {
+            $validator->errors()->add('objekIds', 'Objek yang dipilih tidak sesuai dengan Jenis Konfigurasi.');
+        }
     }
 }

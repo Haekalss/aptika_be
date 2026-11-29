@@ -4,12 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Pegawai;
+use App\Models\User;
 use App\Services\TteResolverService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
  * Menentukan spesimen TTE untuk sebuah dokumen.
- *
  * Sumber data tunggal: master pegawai (tabel pegawai).
  * Penanda tangan dicocokkan lewat NIP, dengan nama sebagai cadangan.
  */
@@ -23,21 +24,13 @@ class TteResolverController extends Controller
      * GET /api/tte/options
      * Daftar pilihan penanda tangan (langsung dari data pegawai).
      */
-    public function options()
+    public function options(): JsonResponse
     {
         $items = Pegawai::query()
             ->orderBy('nama')
             ->get(['id', 'nama', 'nip', 'jabatan'])
-            ->map(fn ($p) => [
-                'key' => 'pegawai:' . $p->id,
-                'source' => 'pegawai',
-                'id' => $p->id,
-                'nama' => $p->nama,
-                'nip' => $p->nip,
-                'jabatan' => $p->jabatan,
-                'unit' => null,
-                'label' => $p->nama . ($p->nip ? ' — ' . $p->nip : ''),
-            ])->values();
+            ->map(fn (Pegawai $p) => $this->transformPegawaiOption($p))
+            ->values();
 
         return response()->json([
             'success' => true,
@@ -49,7 +42,7 @@ class TteResolverController extends Controller
     /**
      * GET /api/tte/resolve?nip=...&nama=...
      */
-    public function resolve(Request $request)
+    public function resolve(Request $request): JsonResponse
     {
         $nip = trim((string) $request->query('nip', ''));
         $nama = trim((string) $request->query('nama', ''));
@@ -62,24 +55,22 @@ class TteResolverController extends Controller
         }
 
         $pegawai = $this->resolver->find($nip, $nama);
+        if ($pegawai !== null) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Spesimen ditemukan.',
+                'data' => [
+                    'source' => 'pegawai',
+                    'id' => $pegawai->id,
+                    'nama' => $pegawai->nama,
+                    'nip' => $pegawai->nip,
+                    'jabatan' => $pegawai->jabatan,
+                    'unit' => null,
+                ],
+            ], 200);
+        }
 
-        if ($pegawai === null) {
-            if ($nama !== '') {
-                $user = \App\Models\User::where('name', 'like', "%{$nama}%")->first();
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Spesimen ditemukan.',
-                    'data' => [
-                        'source' => $user ? 'user' : 'nama',
-                        'id' => $user?->id ?? 0,
-                        'nama' => $user ? $user->name : $nama,
-                        'nip' => $nip ?: ($user?->nip ?? '-'),
-                        'jabatan' => $user?->position ?? 'Pengelola Sistem Informasi / SMKI',
-                        'unit' => null,
-                    ],
-                ], 200);
-            }
-
+        if ($nama === '') {
             return response()->json([
                 'success' => true,
                 'data' => null,
@@ -87,15 +78,49 @@ class TteResolverController extends Controller
             ], 200);
         }
 
+        return $this->resolveFallbackUser($nama, $nip);
+    }
+
+    /**
+     * Fallback resolution to User model when pegawai is not found.
+     */
+    private function transformPegawaiOption(Pegawai $p): array
+    {
+        $label = $p->nama;
+        if (!empty($p->nip)) {
+            $label .= ' — ' . $p->nip;
+        }
+
+        return [
+            'key' => 'pegawai:' . $p->id,
+            'source' => 'pegawai',
+            'id' => $p->id,
+            'nama' => $p->nama,
+            'nip' => $p->nip,
+            'jabatan' => $p->jabatan,
+            'unit' => null,
+            'label' => $label,
+        ];
+    }
+
+    private function resolveFallbackUser(string $nama, string $nip): JsonResponse
+    {
+        $user = User::where('name', 'like', "%{$nama}%")->first();
+        $source = $user ? 'user' : 'nama';
+        $userId = $user ? $user->id : 0;
+        $userName = $user ? $user->name : $nama;
+        $userNip = $nip !== '' ? $nip : ($user && $user->nip ? $user->nip : '-');
+        $userJabatan = $user && $user->position ? $user->position : 'Pengelola Sistem Informasi / SMKI';
+
         return response()->json([
             'success' => true,
             'message' => 'Spesimen ditemukan.',
             'data' => [
-                'source' => 'pegawai',
-                'id' => $pegawai->id,
-                'nama' => $pegawai->nama,
-                'nip' => $pegawai->nip,
-                'jabatan' => $pegawai->jabatan,
+                'source' => $source,
+                'id' => $userId,
+                'nama' => $userName,
+                'nip' => $userNip,
+                'jabatan' => $userJabatan,
                 'unit' => null,
             ],
         ], 200);

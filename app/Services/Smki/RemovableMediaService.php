@@ -14,7 +14,20 @@ class RemovableMediaService
 {
     public function save(?SmkiRemovableMediaReport $report, array $data, User $user): SmkiRemovableMediaReport
     {
-        return DB::transaction(function () use ($report, $data, $user) {
+        return DB::transaction(fn () => $this->saveInTransaction($report, $data, $user));
+    }
+
+    private function resolvePersonNames(SmkiRemovableMediaReport $current): void
+    {
+        foreach (['pengurus_barang', 'kepala_unit'] as $person) {
+            if ($current->{$person.'_user_id'}) {
+                $current->{$person.'_nama'} = User::findOrFail($current->{$person.'_user_id'})->name;
+            }
+        }
+    }
+
+    private function saveInTransaction(?SmkiRemovableMediaReport $report, array $data, User $user): SmkiRemovableMediaReport
+    {
             $current = $report ? SmkiRemovableMediaReport::whereKey($report->id)->lockForUpdate()->firstOrFail() : new SmkiRemovableMediaReport;
             if ($report) {
                 $this->assertVersion($current, $data['version']);
@@ -28,11 +41,7 @@ class RemovableMediaService
             }
 
             $current->fill(Arr::only($data, ['nomor_dokumen', 'nomor_revisi', 'tanggal_berlaku', 'tanggal_dokumen', 'tempat', 'pengurus_barang_user_id', 'pengurus_barang_nama', 'kepala_unit_user_id', 'kepala_unit_nama']));
-            foreach (['pengurus_barang', 'kepala_unit'] as $person) {
-                if ($current->{$person.'_user_id'}) {
-                    $current->{$person.'_nama'} = User::findOrFail($current->{$person.'_user_id'})->name;
-                }
-            }
+            $this->resolvePersonNames($current);
             $current->status = $current->status === 'final' || ($data['finalize'] ?? false) ? 'final' : 'draft';
             $current->finalized_at = $current->status === 'final' ? ($current->finalized_at ?? now()) : null;
             $current->version = $report ? $current->version + 1 : 1;
@@ -54,7 +63,6 @@ class RemovableMediaService
             $current->items()->createMany($items->all());
 
             return $current->load('items');
-        });
     }
 
     public function delete(SmkiRemovableMediaReport $report, int $version): void
