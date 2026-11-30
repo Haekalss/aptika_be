@@ -101,10 +101,15 @@ class SmkiReviewLogDocxService
 
         foreach ($xp->query('.//w:p', $row) as $p) {
             $text = trim(preg_replace('/[\s\x{00A0}]+/u', ' ', $p->textContent));
-            foreach ($values as $label => $value) {
-                if (preg_match('/^' . preg_quote($label, '/') . ' ?:$/u', $text) && $value !== '') {
-                    $this->appendToParagraph($dom, $xp, $p, $value);
-                }
+            $this->matchAndAppendMeta($dom, $xp, $p, $text, $values);
+        }
+    }
+
+    private function matchAndAppendMeta($dom, $xp, $p, string $text, array $values): void
+    {
+        foreach ($values as $label => $value) {
+            if (preg_match('/^' . preg_quote($label, '/') . ' ?:$/u', $text) && $value !== '') {
+                $this->appendToParagraph($dom, $xp, $p, $value);
             }
         }
     }
@@ -137,10 +142,15 @@ class SmkiReviewLogDocxService
                 (string) $item->durasi,
             ];
             foreach ($data as $c => $text) {
-                if ($c < $cells->length) {
-                    $this->setCellText($dom, $xp, $cells->item($c), $text, $aligns[$c], $rPr);
-                }
+                $this->writeCellIfInBounds($dom, $xp, $cells, $c, $text, $aligns[$c], $rPr);
             }
+        }
+    }
+
+    private function writeCellIfInBounds($dom, $xp, $cells, int $c, string $text, string $align, $rPr): void
+    {
+        if ($c < $cells->length) {
+            $this->setCellText($dom, $xp, $cells->item($c), $text, $align, $rPr);
         }
     }
 

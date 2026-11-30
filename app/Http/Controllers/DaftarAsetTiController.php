@@ -15,7 +15,9 @@ use App\Models\AsetTiPenyedia;
 use App\Models\AsetTiPenanggungJawab;
 use App\Models\DataCenterAsset;
 use App\Services\DaftarAsetTiExportService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class DaftarAsetTiController extends Controller
@@ -49,31 +51,11 @@ class DaftarAsetTiController extends Controller
 
         // Filter Pencarian Teks (Nama, Kode, Nomor Seri, Merek, Tipe, PJ, Lokasi, Penyedia)
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('nama_aset', 'like', "%{$search}%")
-                  ->orWhere('kode', 'like', "%{$search}%")
-                  ->orWhere('no_seri', 'like', "%{$search}%")
-                  ->orWhere('lokasi', 'like', "%{$search}%")
-                  ->orWhere('spesifikasi_teknis', 'like', "%{$search}%")
-                  ->orWhere('pemanfaatan', 'like', "%{$search}%")
-                  ->orWhereHas('kategori', fn($k) => $k->where('nama_kategori', 'like', "%{$search}%"))
-                  ->orWhereHas('merek', fn($m) => $m->where('nama_merek', 'like', "%{$search}%"))
-                  ->orWhereHas('tipe', fn($t) => $t->where('nama_tipe', 'like', "%{$search}%"))
-                  ->orWhereHas('penyedia', fn($p) => $p->where('nama_penyedia', 'like', "%{$search}%"))
-                  ->orWhereHas('penanggungJawab', fn($pj) => $pj->where('nama_pj', 'like', "%{$search}%"));
-            });
+            $this->applySearchFilters($query, trim((string) $request->input('search')));
         }
 
         // Filter Kategori
-        if ($request->filled('kategori_id')) {
-            $query->where('kategori_id', $request->input('kategori_id'));
-        } elseif ($request->filled('kategori')) {
-            $kat = trim($request->input('kategori'));
-            if ($kat !== 'Semua Kategori' && $kat !== '') {
-                $query->whereHas('kategori', fn($k) => $k->where('nama_kategori', $kat));
-            }
-        }
+        $this->applyKategoriFilter($query, $request);
 
         // Filter Lokasi
         if ($request->filled('lokasi')) {
@@ -84,12 +66,7 @@ class DaftarAsetTiController extends Controller
         }
 
         // Filter Rentang Tanggal (dari s.d. sampai)
-        if ($request->filled('date_from')) {
-            $query->whereDate('created_at', '>=', $request->input('date_from'));
-        }
-        if ($request->filled('date_to')) {
-            $query->whereDate('created_at', '<=', $request->input('date_to'));
-        }
+        $this->applyDateFilters($query, $request);
 
         // Paginasi atau Semua Data
         $perPage = (int) $request->input('per_page', 10);
@@ -103,14 +80,18 @@ class DaftarAsetTiController extends Controller
 
         // Total Aset Keseluruhan (KPI Card)
         $totalAset = DaftarAsetTi::count();
-        $totalPc = DaftarAsetTi::whereHas('kategori', function ($q) {
-            $q->where('nama_kategori', 'like', '%PC%')
-              ->orWhere('nama_kategori', 'like', '%Monitor%');
-        })->count();
-        $totalLaptop = DaftarAsetTi::whereHas('kategori', function ($q) {
-            $q->where('nama_kategori', 'like', '%Laptop%')
-              ->orWhere('nama_kategori', 'like', '%Note%');
-        })->count();
+        $totalPc = DaftarAsetTi::whereIn('kategori_id', AsetTiKategori::query()
+            ->select('id')
+            ->where(function ($q) {
+                $q->where('nama_kategori', 'like', '%PC%')
+                    ->orWhere('nama_kategori', 'like', '%Monitor%');
+            }))->count();
+        $totalLaptop = DaftarAsetTi::whereIn('kategori_id', AsetTiKategori::query()
+            ->select('id')
+            ->where(function ($q) {
+                $q->where('nama_kategori', 'like', '%Laptop%')
+                    ->orWhere('nama_kategori', 'like', '%Note%');
+            }))->count();
         $totalPeripheral = max(0, $totalAset - ($totalPc + $totalLaptop));
 
         return response()->json([
@@ -475,28 +456,10 @@ class DaftarAsetTiController extends Controller
         if ($exportMode === 'filtered') {
             // Terapkan filter pencarian
             if ($request->filled('search')) {
-                $search = trim($request->input('search'));
-                $query->where(function ($q) use ($search) {
-                    $q->where('nama_aset', 'like', "%{$search}%")
-                      ->orWhere('kode', 'like', "%{$search}%")
-                      ->orWhere('no_seri', 'like', "%{$search}%")
-                      ->orWhere('lokasi', 'like', "%{$search}%")
-                      ->orWhereHas('kategori', fn($k) => $k->where('nama_kategori', 'like', "%{$search}%"))
-                      ->orWhereHas('merek', fn($m) => $m->where('nama_merek', 'like', "%{$search}%"))
-                      ->orWhereHas('tipe', fn($t) => $t->where('nama_tipe', 'like', "%{$search}%"))
-                      ->orWhereHas('penyedia', fn($p) => $p->where('nama_penyedia', 'like', "%{$search}%"))
-                      ->orWhereHas('penanggungJawab', fn($pj) => $pj->where('nama_pj', 'like', "%{$search}%"));
-                });
+                $this->applySearchFilters($query, trim((string) $request->input('search')));
             }
 
-            if ($request->filled('kategori_id')) {
-                $query->where('kategori_id', $request->input('kategori_id'));
-            } elseif ($request->filled('kategori')) {
-                $kat = trim($request->input('kategori'));
-                if ($kat !== 'Semua Kategori' && $kat !== '') {
-                    $query->whereHas('kategori', fn($k) => $k->where('nama_kategori', $kat));
-                }
-            }
+            $this->applyKategoriFilter($query, $request);
 
             if ($request->filled('lokasi')) {
                 $lok = trim($request->input('lokasi'));
@@ -505,12 +468,7 @@ class DaftarAsetTiController extends Controller
                 }
             }
 
-            if ($request->filled('date_from')) {
-                $query->whereDate('created_at', '>=', $request->input('date_from'));
-            }
-            if ($request->filled('date_to')) {
-                $query->whereDate('created_at', '<=', $request->input('date_to'));
-            }
+            $this->applyDateFilters($query, $request);
         }
 
         $items = $query->get();
@@ -533,6 +491,65 @@ class DaftarAsetTiController extends Controller
                 'success' => false,
                 'message' => 'Gagal menghasilkan berkas Excel: ' . $e->getMessage(),
             ], 500);
+        }
+    }
+
+    /**
+     * Pencarian teks lintas kolom + master relasi.
+     *
+     * Relasi belongsTo difilter lewat subquery FK (`whereIn`) yang tidak
+     * berkorelasi per baris, jauh lebih cepat daripada `orWhereHas()`.
+     */
+    private function applySearchFilters(Builder $query, string $search): void
+    {
+        $like = "%{$search}%";
+
+        $query->where(function (Builder $q) use ($like) {
+            $q->where('nama_aset', 'like', $like)
+                ->orWhere('kode', 'like', $like)
+                ->orWhere('no_seri', 'like', $like)
+                ->orWhere('lokasi', 'like', $like)
+                ->orWhere('spesifikasi_teknis', 'like', $like)
+                ->orWhere('pemanfaatan', 'like', $like)
+                ->orWhereIn('kategori_id', AsetTiKategori::query()->select('id')->where('nama_kategori', 'like', $like))
+                ->orWhereIn('merek_id', AsetTiMerek::query()->select('id')->where('nama_merek', 'like', $like))
+                ->orWhereIn('tipe_id', AsetTiTipe::query()->select('id')->where('nama_tipe', 'like', $like))
+                ->orWhereIn('penyedia_id', AsetTiPenyedia::query()->select('id')->where('nama_penyedia', 'like', $like))
+                ->orWhereIn('penanggung_jawab_id', AsetTiPenanggungJawab::query()->select('id')->where('nama_pj', 'like', $like));
+        });
+    }
+
+    private function applyKategoriFilter(Builder $query, Request $request): void
+    {
+        if ($request->filled('kategori_id')) {
+            $query->where('kategori_id', $request->input('kategori_id'));
+
+            return;
+        }
+
+        if ($request->filled('kategori')) {
+            $kategori = trim((string) $request->input('kategori'));
+
+            if ($kategori !== 'Semua Kategori' && $kategori !== '') {
+                $query->whereIn('kategori_id', AsetTiKategori::query()
+                    ->select('id')
+                    ->where('nama_kategori', $kategori));
+            }
+        }
+    }
+
+    /**
+     * Filter tanggal berbasis rentang datetime agar index `created_at` tetap terpakai
+     * (menghindari `whereDate()` yang membungkus kolom dengan fungsi).
+     */
+    private function applyDateFilters(Builder $query, Request $request): void
+    {
+        if ($request->filled('date_from')) {
+            $query->where('created_at', '>=', Carbon::parse($request->input('date_from'))->startOfDay());
+        }
+
+        if ($request->filled('date_to')) {
+            $query->where('created_at', '<=', Carbon::parse($request->input('date_to'))->endOfDay());
         }
     }
 }

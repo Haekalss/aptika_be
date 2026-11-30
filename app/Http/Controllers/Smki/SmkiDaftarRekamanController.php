@@ -27,13 +27,7 @@ class SmkiDaftarRekamanController extends Controller
             ->orderBy('id', 'desc');
 
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('judul', 'like', "%{$search}%")
-                  ->orWhereHas('klasifikasi', fn($k) => $k->where('nama_klasifikasi', 'like', "%{$search}%"))
-                  ->orWhereHas('retensi', fn($r) => $r->where('nama_retensi', 'like', "%{$search}%"))
-                  ->orWhereHas('pemilik', fn($p) => $p->where('nama_pemilik', 'like', "%{$search}%"));
-            });
+            $this->applySearchFilters($query, trim((string) $request->input('search')));
         }
 
         if ($request->filled('klasifikasi_id')) {
@@ -60,8 +54,12 @@ class SmkiDaftarRekamanController extends Controller
         // Stats Global
         $baseStatsQuery = SmkiDaftarRekaman::query();
         $totalRekaman = (clone $baseStatsQuery)->count();
-        $totalUmum = (clone $baseStatsQuery)->whereHas('klasifikasi', fn($k) => $k->where('nama_klasifikasi', 'like', '%Umum%'))->count();
-        $totalTerbatas = (clone $baseStatsQuery)->whereHas('klasifikasi', fn($k) => $k->where('nama_klasifikasi', 'not like', '%Umum%'))->count();
+        $totalUmum = (clone $baseStatsQuery)->whereIn('klasifikasi_id', SmkiRekamanKlasifikasi::query()
+            ->select('id')
+            ->where('nama_klasifikasi', 'like', '%Umum%'))->count();
+        $totalTerbatas = (clone $baseStatsQuery)->whereIn('klasifikasi_id', SmkiRekamanKlasifikasi::query()
+            ->select('id')
+            ->where('nama_klasifikasi', 'not like', '%Umum%'))->count();
         $totalPemilik = (clone $baseStatsQuery)->distinct('pemilik_id')->whereNotNull('pemilik_id')->count('pemilik_id');
 
         return response()->json([
@@ -111,27 +109,7 @@ class SmkiDaftarRekamanController extends Controller
             if ($request->filled('id')) {
                 $query->where('id', $request->input('id'));
             } else {
-                if ($request->filled('search')) {
-                    $search = trim($request->input('search'));
-                    $query->where(function ($q) use ($search) {
-                        $q->where('judul', 'like', "%{$search}%")
-                          ->orWhereHas('klasifikasi', fn($k) => $k->where('nama_klasifikasi', 'like', "%{$search}%"))
-                          ->orWhereHas('retensi', fn($r) => $r->where('nama_retensi', 'like', "%{$search}%"))
-                          ->orWhereHas('pemilik', fn($p) => $p->where('nama_pemilik', 'like', "%{$search}%"));
-                    });
-                }
-
-                if ($request->filled('klasifikasi_id')) {
-                    $query->where('klasifikasi_id', $request->input('klasifikasi_id'));
-                }
-
-                if ($request->filled('retensi_id')) {
-                    $query->where('retensi_id', $request->input('retensi_id'));
-                }
-
-                if ($request->filled('pemilik_id')) {
-                    $query->where('pemilik_id', $request->input('pemilik_id'));
-                }
+                $this->applyFilterQuery($query, $request);
             }
 
             $items = $query->orderBy('id', 'asc')->get();
@@ -308,5 +286,36 @@ class SmkiDaftarRekamanController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Pencarian lintas kolom + master relasi memakai subquery FK (bukan correlated EXISTS).
+     */
+    private function applyFilterQuery($query, Request $request): void
+    {
+        if ($request->filled('search')) {
+            $this->applySearchFilters($query, trim((string) $request->input('search')));
+        }
+        if ($request->filled('klasifikasi_id')) {
+            $query->where('klasifikasi_id', $request->input('klasifikasi_id'));
+        }
+        if ($request->filled('retensi_id')) {
+            $query->where('retensi_id', $request->input('retensi_id'));
+        }
+        if ($request->filled('pemilik_id')) {
+            $query->where('pemilik_id', $request->input('pemilik_id'));
+        }
+    }
+
+    private function applySearchFilters($query, string $search): void
+    {
+        $like = "%{$search}%";
+
+        $query->where(function ($q) use ($like) {
+            $q->where('judul', 'like', $like)
+                ->orWhereIn('klasifikasi_id', SmkiRekamanKlasifikasi::query()->select('id')->where('nama_klasifikasi', 'like', $like))
+                ->orWhereIn('retensi_id', SmkiRekamanRetensi::query()->select('id')->where('nama_retensi', 'like', $like))
+                ->orWhereIn('pemilik_id', SmkiRekamanPemilik::query()->select('id')->where('nama_pemilik', 'like', $like));
+        });
     }
 }

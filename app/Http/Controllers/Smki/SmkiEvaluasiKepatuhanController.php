@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\SmkiEvaluasiKepatuhan;
 use App\Models\SmkiEvaluasiKepatuhanItem;
 use App\Services\SmkiEvaluasiKepatuhanDocxService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -24,52 +25,56 @@ class SmkiEvaluasiKepatuhanController extends Controller
     public function index(Request $request)
     {
         $query = SmkiEvaluasiKepatuhan::query()
-            ->withCount([
-                'items as total_dokumen',
-                'items as patuh_count'        => fn($q) => $q->where('evaluasi_status', 'Patuh'),
-                'items as tidak_patuh_count'  => fn($q) => $q->where('evaluasi_status', 'Tidak Patuh'),
-                'items as dalam_proses_count' => fn($q) => $q->where('evaluasi_status', 'Dalam Proses'),
-            ])
             ->orderBy('tanggal_evaluasi', 'desc')
             ->orderBy('id', 'desc');
 
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('ditandatangani_di', 'like', "%{$search}%")
-                  ->orWhereHas('items', function ($i) use ($search) {
-                      $i->where('dokumen_kepatuhan', 'like', "%{$search}%")
-                        ->orWhere('deskripsi', 'like', "%{$search}%");
-                  });
-            });
+            $this->applySearchFilters($query, trim((string) $request->input('search')));
         }
 
         if ($request->filled('status')) {
-            $status = $request->input('status');
-            $query->whereHas('items', fn($i) => $i->where('evaluasi_status', $status));
+            $query->whereIn('id', SmkiEvaluasiKepatuhanItem::query()
+                ->select('evaluasi_kepatuhan_id')
+                ->where('evaluasi_status', $request->input('status')));
         }
 
         $perPage = (int) $request->input('per_page', 10);
+        $counts = [
+            'items as total_dokumen',
+            'items as patuh_count'        => fn($q) => $q->where('evaluasi_status', 'Patuh'),
+            'items as tidak_patuh_count'  => fn($q) => $q->where('evaluasi_status', 'Tidak Patuh'),
+            'items as dalam_proses_count' => fn($q) => $q->where('evaluasi_status', 'Dalam Proses'),
+        ];
         if ($perPage === -1) {
             $items = $query->get();
+            $items->loadCount($counts);
             $paginated = null;
         } else {
             $paginated = $query->paginate($perPage);
+            $paginated->getCollection()->loadCount($counts);
             $items = $paginated->items();
         }
 
         // Statistik mengikuti scope bidang yang sama (BelongsToBidang) dengan daftar.
-        $evaluasiIds = SmkiEvaluasiKepatuhan::query()->pluck('id');
-        $itemBase = SmkiEvaluasiKepatuhanItem::query()->whereIn('evaluasi_kepatuhan_id', $evaluasiIds);
+        $itemStats = SmkiEvaluasiKepatuhanItem::query()
+            ->whereIn('evaluasi_kepatuhan_id', $this->visibleEvaluasiIds())
+            ->selectRaw(
+                "COUNT(*) AS total,
+                 COALESCE(SUM(CASE WHEN evaluasi_status = ? THEN 1 ELSE 0 END), 0) AS patuh,
+                 COALESCE(SUM(CASE WHEN evaluasi_status = ? THEN 1 ELSE 0 END), 0) AS tidak_patuh,
+                 COALESCE(SUM(CASE WHEN evaluasi_status = ? THEN 1 ELSE 0 END), 0) AS dalam_proses",
+                ['Patuh', 'Tidak Patuh', 'Dalam Proses']
+            )
+            ->first();
 
         return response()->json([
             'success' => true,
             'data'    => $items,
             'stats'   => [
-                'total_evaluasi' => $evaluasiIds->count(),
-                'patuh'          => (clone $itemBase)->where('evaluasi_status', 'Patuh')->count(),
-                'tidak_patuh'    => (clone $itemBase)->where('evaluasi_status', 'Tidak Patuh')->count(),
-                'dalam_proses'   => (clone $itemBase)->where('evaluasi_status', 'Dalam Proses')->count(),
+                'total_evaluasi' => SmkiEvaluasiKepatuhan::query()->count(),
+                'patuh'          => (int) ($itemStats->patuh ?? 0),
+                'tidak_patuh'    => (int) ($itemStats->tidak_patuh ?? 0),
+                'dalam_proses'   => (int) ($itemStats->dalam_proses ?? 0),
             ],
             'meta' => $paginated ? [
                 'current_page' => $paginated->currentPage(),
@@ -204,5 +209,28 @@ class SmkiEvaluasiKepatuhanController extends Controller
                 'message' => 'Gagal mencetak dokumen. Silakan coba beberapa saat lagi. (' . $e->getMessage() . ')',
             ], 500);
         }
+    }
+
+    /**
+     * Pencarian lintas kolom + relasi memakai subquery FK (`whereIn`).
+     */
+    private function applySearchFilters(Builder $query, string $search): void
+    {
+        $like = "%{$search}%";
+
+        $query->where(function (Builder $q) use ($like) {
+            $q->where('ditandatangani_di', 'like', $like)
+                ->orWhereIn('id', SmkiEvaluasiKepatuhanItem::query()
+                    ->select('evaluasi_kepatuhan_id')
+                    ->where(function (Builder $i) use ($like) {
+                        $i->where('dokumen_kepatuhan', 'like', $like)
+                            ->orWhere('deskripsi', 'like', $like);
+                    }));
+        });
+    }
+
+    private function visibleEvaluasiIds(): Builder
+    {
+        return SmkiEvaluasiKepatuhan::query()->select('id');
     }
 }

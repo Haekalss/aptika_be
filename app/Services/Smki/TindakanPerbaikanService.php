@@ -148,17 +148,23 @@ class TindakanPerbaikanService
             $data['sumber_codes'] = json_decode($data['sumber_codes'], true) ?? [];
         }
         if (array_key_exists('items', $data)) {
-            foreach ($data['items'] as $index => &$item) {
-                if (! empty($item['pic_id'])) {
-                    $item['pic_nama'] = $this->userName($item['pic_id'], $names, "items.$index.pic_id");
-                }
-                $item['urutan'] = $item['urutan'] ?? $index + 1;
-            }
-            unset($item);
-            $data['items'] = array_values(array_filter($data['items'], fn ($item) => filled($item['uraian'] ?? null) || filled($item['pic_nama'] ?? null) || filled($item['batas_waktu'] ?? null)));
+            $data['items'] = $this->normalizeActionItems($data['items'], $names);
         }
 
         return $data;
+    }
+
+    private function normalizeActionItems(array $items, array $names): array
+    {
+        foreach ($items as $index => &$item) {
+            if (! empty($item['pic_id'])) {
+                $item['pic_nama'] = $this->userName($item['pic_id'], $names, "items.$index.pic_id");
+            }
+            $item['urutan'] = $item['urutan'] ?? $index + 1;
+        }
+        unset($item);
+
+        return array_values(array_filter($items, fn ($item) => filled($item['uraian'] ?? null) || filled($item['pic_nama'] ?? null) || filled($item['batas_waktu'] ?? null)));
     }
 
     private function userName(int $id, array $names, string $field): string
@@ -175,20 +181,24 @@ class TindakanPerbaikanService
         $keptIds = [];
         $existing = $record->items()->get()->keyBy('id');
         foreach ($items as $item) {
-            $id = $item['id'] ?? null;
-            unset($item['id']);
-            if ($id) {
-                $row = $existing->get($id);
-                if (! $row) {
-                    throw ValidationException::withMessages(['items' => 'Baris tindakan bukan milik laporan ini.']);
-                }
-                $row->update($item);
-            } else {
-                $row = $record->items()->create($item);
-            }
-            $keptIds[] = $row->id;
+            $keptIds[] = $this->upsertSingleActionItem($record, $existing, $item);
         }
         $record->items()->whereNotIn('id', $keptIds)->delete();
+    }
+
+    private function upsertSingleActionItem(SmkiTindakanPerbaikan $record, $existing, array $item): int
+    {
+        $id = $item['id'] ?? null;
+        unset($item['id']);
+        if (! $id) {
+            return $record->items()->create($item)->id;
+        }
+        $row = $existing->get($id);
+        if (! $row) {
+            throw ValidationException::withMessages(['items' => 'Baris tindakan bukan milik laporan ini.']);
+        }
+        $row->update($item);
+        return $row->id;
     }
 
     private function validateSubmission(SmkiTindakanPerbaikan $record): void

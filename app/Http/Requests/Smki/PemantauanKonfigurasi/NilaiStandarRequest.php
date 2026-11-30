@@ -40,19 +40,22 @@ class NilaiStandarRequest extends FormRequest
 
     public function withValidator(Validator $validator): void
     {
-        $validator->after(function (Validator $validator) {
-            $rows = (array) $this->input('rows', []);
-            $seen = [];
-            foreach ($rows as $i => $row) {
-                $key = strtolower(trim((string) data_get($row, 'namaKonfigurasi', '')));
-                if ($key === '') {
-                    continue;
-                }
-                if (isset($seen[$key])) {
-                    $validator->errors()->add("rows.$i.namaKonfigurasi", 'Nama Konfigurasi duplikat di dalam daftar.');
-                }
-                $seen[$key] = true;
+        $validator->after(fn (Validator $v) => $this->validateUniqueRows($v));
+    }
+
+    private function validateUniqueRows(Validator $validator): void
+    {
+        $rows = (array) $this->input('rows', []);
+        $seen = [];
+        foreach ($rows as $i => $row) {
+            $key = strtolower(trim((string) data_get($row, 'namaKonfigurasi', '')));
+            if ($key === '') {
+                continue;
             }
-        });
+            if (isset($seen[$key])) {
+                $validator->errors()->add("rows.$i.namaKonfigurasi", 'Nama Konfigurasi duplikat di dalam daftar.');
+            }
+            $seen[$key] = true;
+        }
     }
 }

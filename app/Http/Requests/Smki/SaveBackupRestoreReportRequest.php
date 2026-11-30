@@ -76,38 +76,46 @@ class SaveBackupRestoreReportRequest extends FormRequest
 
     public function after(): array
     {
-        return [function (Validator $validator) {
-            if ($validator->errors()->isNotEmpty()) {
-                return;
+        return [fn (Validator $validator) => $this->validateAfterRules($validator)];
+    }
+
+    private function validateAfterRules(Validator $validator): void
+    {
+        if ($validator->errors()->isNotEmpty()) {
+            return;
+        }
+        $final = $this->report()?->status === 'final' || $this->boolean('finalize');
+        $complete = 0;
+        $withEvidence = $final && $this->report()
+            ? SmkiBackupRestoreAttachment::whereHas('entry.asset', fn ($query) => $query->where('report_id', $this->report()->id))->pluck('entry_id')->flip()
+            : collect();
+        foreach ($this->input('assets', []) as $a => $asset) {
+            $this->validateSingleAssetEntries($validator, $a, $asset['entries'] ?? [], $final, $withEvidence, $complete);
+        }
+        if ($final && $complete === 0) {
+            $validator->errors()->add('assets', 'Minimal satu kegiatan lengkap diperlukan untuk Final.');
+        }
+    }
+
+    private function validateSingleAssetEntries(Validator $validator, int $a, array $entries, bool $final, $withEvidence, int &$complete): void
+    {
+        $seen = [];
+        foreach ($entries as $e => $entry) {
+            $key = $entry['month'] . ':' . $entry['operation'];
+            $prefix = "assets.$a.entries.$e";
+            if (isset($seen[$key])) {
+                $validator->errors()->add($prefix . '.operation', 'Kegiatan bulan ini sudah ada.');
             }
-            $final = $this->report()?->status === 'final' || $this->boolean('finalize');
-            $complete = 0;
-            $withEvidence = $final && $this->report()
-                ? SmkiBackupRestoreAttachment::whereHas('entry.asset', fn ($query) => $query->where('report_id', $this->report()->id))->pluck('entry_id')->flip()
-                : collect();
-            foreach ($this->input('assets', []) as $a => $asset) {
-                $seen = [];
-                foreach ($asset['entries'] as $e => $entry) {
-                    $key = $entry['month'].':'.$entry['operation'];
-                    $prefix = "assets.$a.entries.$e";
-                    if (isset($seen[$key])) {
-                        $validator->errors()->add($prefix.'.operation', 'Kegiatan bulan ini sudah ada.');
-                    }
-                    $seen[$key] = true;
-                    $date = $entry['performed_on'] ?? null;
-                    if ($date && (substr($date, 0, 4) != $this->input('tahun') || (int) substr($date, 5, 2) !== (int) $entry['month'])) {
-                        $validator->errors()->add($prefix.'.performed_on', 'Tanggal harus sesuai tahun laporan dan bulan kegiatan.');
-                    }
-                    if (! empty($entry['result']) && $date) {
-                        $complete++;
-                    } elseif ($final && (filled($entry['result'] ?? null) || $date || filled($entry['notes'] ?? null) || $withEvidence->has($entry['id'] ?? 0))) {
-                        $validator->errors()->add($prefix.'.performed_on', 'Lengkapi hasil dan tanggal kegiatan sebelum Final.');
-                    }
-                }
+            $seen[$key] = true;
+            $date = $entry['performed_on'] ?? null;
+            if ($date && (substr($date, 0, 4) != $this->input('tahun') || (int) substr($date, 5, 2) !== (int) $entry['month'])) {
+                $validator->errors()->add($prefix . '.performed_on', 'Tanggal harus sesuai tahun laporan dan bulan kegiatan.');
             }
-            if ($final && $complete === 0) {
-                $validator->errors()->add('assets', 'Minimal satu kegiatan lengkap diperlukan untuk Final.');
+            if (!empty($entry['result']) && $date) {
+                $complete++;
+            } elseif ($final && (filled($entry['result'] ?? null) || $date || filled($entry['notes'] ?? null) || $withEvidence->has($entry['id'] ?? 0))) {
+                $validator->errors()->add($prefix . '.performed_on', 'Lengkapi hasil dan tanggal kegiatan sebelum Final.');
             }
-        }];
+        }
     }
 }

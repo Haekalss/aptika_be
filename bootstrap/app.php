@@ -13,17 +13,19 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // HTTP kernel configuration runs before the environment is loaded.
-        app()->booted(function (Application $app) use ($middleware): void {
-            if ($app->isProduction()) {
-                // Wasmer terminates TLS before forwarding requests to PHP.
-                $middleware->trustProxies(at: '*', headers:
-                    Request::HEADER_X_FORWARDED_FOR |
-                    Request::HEADER_X_FORWARDED_PORT |
-                    Request::HEADER_X_FORWARDED_PROTO
-                );
-            }
-        });
+        // Trust proxies (Railway, Wasmer, Cloudflare, Vercel) for proper HTTPS and CORS detection
+        $middleware->trustProxies(at: '*', headers:
+            Request::HEADER_X_FORWARDED_FOR |
+            Request::HEADER_X_FORWARDED_HOST |
+            Request::HEADER_X_FORWARDED_PORT |
+            Request::HEADER_X_FORWARDED_PROTO
+        );
+
+        $middleware->validateCsrfTokens(except: [
+            'login',
+            'logout',
+            'api/*',
+        ]);
 
         $middleware->alias([
             'active'       => \App\Http\Middleware\CheckActiveUser::class,
