@@ -1776,6 +1776,20 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
                     'destroy' => 'smki.daftar-kriptografi.destroy',
                 ]);
 
+            // FR-042 Rekomendasi Minimum Keamanan Aplikasi
+            Route::get('rekomendasi-keamanan/lookup', [\App\Http\Controllers\Smki\SmkiFr042RekomendasiController::class, 'lookup'])
+                ->name('smki.rekomendasi-keamanan.lookup');
+            Route::get('rekomendasi-keamanan/{id}/export-docx', [\App\Http\Controllers\Smki\SmkiFr042RekomendasiController::class, 'exportDocx'])
+                ->name('smki.rekomendasi-keamanan.export-docx');
+            Route::apiResource('rekomendasi-keamanan', \App\Http\Controllers\Smki\SmkiFr042RekomendasiController::class)
+                ->names([
+                    'index'   => 'smki.rekomendasi-keamanan.index',
+                    'store'   => 'smki.rekomendasi-keamanan.store',
+                    'show'    => 'smki.rekomendasi-keamanan.show',
+                    'update'  => 'smki.rekomendasi-keamanan.update',
+                    'destroy' => 'smki.rekomendasi-keamanan.destroy',
+                ]);
+
                 // Formulir Aset Informasi (FR-028)
             Route::get('aset-informasi/{id}/export-excel', [\App\Http\Controllers\Smki\SmkiAsetInformasiController::class, 'exportExcel'])
                 ->name('smki.aset-informasi.export-excel');
