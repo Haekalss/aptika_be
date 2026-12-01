@@ -1762,6 +1762,20 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
                     'destroy' => 'smki.kerentanan-web.destroy',
                 ]);
 
+            // Daftar Kriptografi SMKI
+            Route::get('daftar-kriptografi/lookup', [\App\Http\Controllers\Smki\SmkiDaftarKriptografiController::class, 'lookup'])
+                ->name('smki.daftar-kriptografi.lookup');
+            Route::get('daftar-kriptografi/{id}/export-excel', [\App\Http\Controllers\Smki\SmkiDaftarKriptografiController::class, 'exportExcel'])
+                ->name('smki.daftar-kriptografi.export-excel');
+            Route::apiResource('daftar-kriptografi', \App\Http\Controllers\Smki\SmkiDaftarKriptografiController::class)
+                ->names([
+                    'index'   => 'smki.daftar-kriptografi.index',
+                    'store'   => 'smki.daftar-kriptografi.store',
+                    'show'    => 'smki.daftar-kriptografi.show',
+                    'update'  => 'smki.daftar-kriptografi.update',
+                    'destroy' => 'smki.daftar-kriptografi.destroy',
+                ]);
+
                 // Formulir Aset Informasi (FR-028)
             Route::get('aset-informasi/{id}/export-excel', [\App\Http\Controllers\Smki\SmkiAsetInformasiController::class, 'exportExcel'])
                 ->name('smki.aset-informasi.export-excel');
