@@ -1748,6 +1748,20 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
                     'destroy' => 'smki.formulir-hardening.destroy',
                 ]);
 
+            // Checklist Penilaian Kerentanan Aplikasi Web
+            Route::get('kerentanan-web/lookup', [\App\Http\Controllers\Smki\SmkiKerentananWebController::class, 'lookup'])
+                ->name('smki.kerentanan-web.lookup');
+            Route::get('kerentanan-web/{id}/export-docx', [\App\Http\Controllers\Smki\SmkiKerentananWebController::class, 'exportDocx'])
+                ->name('smki.kerentanan-web.export-docx');
+            Route::apiResource('kerentanan-web', \App\Http\Controllers\Smki\SmkiKerentananWebController::class)
+                ->names([
+                    'index'   => 'smki.kerentanan-web.index',
+                    'store'   => 'smki.kerentanan-web.store',
+                    'show'    => 'smki.kerentanan-web.show',
+                    'update'  => 'smki.kerentanan-web.update',
+                    'destroy' => 'smki.kerentanan-web.destroy',
+                ]);
+
                 // Formulir Aset Informasi (FR-028)
             Route::get('aset-informasi/{id}/export-excel', [\App\Http\Controllers\Smki\SmkiAsetInformasiController::class, 'exportExcel'])
                 ->name('smki.aset-informasi.export-excel');
