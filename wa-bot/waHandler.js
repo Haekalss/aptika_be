@@ -90,7 +90,7 @@ function extractStartMinutes(waktuStr = '') {
     return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
 }
 
-// Helper: Format tanggal bahasa Indonesia (contoh: "Kamis, 19 November 2026")
+// Helper: Format tanggal bahasa Indonesia
 function getIndonesianDateLabel(offsetDays = 0) {
     const date = new Date();
     date.setDate(date.getDate() + offsetDays);
@@ -105,7 +105,6 @@ function getIndonesianDateLabel(offsetDays = 0) {
 
 function getAgendas() {
     const list = loadJsonFile(AGENDA_FILE, []);
-    // Normalisasi jika ada data lama yang hanya punya field content
     return list.map((item) => ({
         ...item,
         waktu: item.waktu || 'Pk. 09.00 - Selesai',
@@ -185,7 +184,6 @@ function formatOfficialAgenda(agendas, customDateLabel) {
 async function parseAgendaInput(rawText) {
     const cleanText = rawText.trim();
 
-    // Opsi A: Pakai pemisah "|" -> /tambahagenda 10.00 - Selesai | Rapat Tim | RR Bidang Aptika | Dwi, Angga
     if (cleanText.includes('|')) {
         const parts = cleanText.split('|').map((p) => p.trim());
         const waktuRaw = parts[0] || '09.00 - Selesai';
@@ -202,7 +200,6 @@ async function parseAgendaInput(rawText) {
         };
     }
 
-    // Opsi B: Multi-baris (Enter) persis seperti format WA resmi
     const lines = cleanText.split('\n').map((l) => l.trim()).filter(Boolean);
     if (lines.length >= 2) {
         let waktu = lines[0];
@@ -228,7 +225,6 @@ async function parseAgendaInput(rawText) {
         };
     }
 
-    // Opsi C: 1 baris kalimat bebas -> ekstrak otomatis via Gemini AI jika aktif
     const askFn = aiService?.askGemini || aiService?.generateAIReply || aiService?.askAI;
     if (aiConfig.enabled && typeof askFn === 'function') {
         try {
@@ -254,7 +250,6 @@ async function parseAgendaInput(rawText) {
         }
     }
 
-    // Fallback standar jika 1 baris tanpa AI
     const timeMatch = cleanText.match(/(\d{1,2}[.:]\d{2}(?:\s*[-–]\s*(?:\d{1,2}[.:]\d{2}|selesai)(?:\s*wib)?)?)/i);
     return {
         waktu: timeMatch ? `Pk. ${timeMatch[1]}` : 'Pk. 09.00 - Selesai',
@@ -366,7 +361,7 @@ async function handleIncomingMessage(msg, sendSafeMessage) {
         return;
     }
 
-    // 4. Cek Aturan Automation (Jawaban Manual dari Web Dashboard)
+    // 4. Cek Aturan Automation (Khusus Chat Personal & Web Chat)
     const automations = getAutomations();
     const matchedAuto = automations.find(
         (item) => lowerText === item.keyword || lowerText.includes(item.keyword)
@@ -376,8 +371,12 @@ async function handleIncomingMessage(msg, sendSafeMessage) {
         return;
     }
 
-    // 5. Menu Utama
-    if (['halo', 'hai', 'menu', 'ping'].includes(lowerText)) {
+    // 5. Menu Utama (Di grup hanya membalas 'menu' atau '/menu' agar tidak spam saat orang menyapa 'halo'/'hai')
+    const isMenuCmd = isGroup
+        ? ['menu', '/menu'].includes(lowerText)
+        : ['halo', 'hai', 'menu', '/menu', 'ping'].includes(lowerText);
+
+    if (isMenuCmd) {
         const aiStatusText = aiConfig.enabled ? `AKTIF (${aiConfig.tone.toUpperCase()})` : 'NONAKTIF (OFF)';
         const reply =
             `Halo *${pushName}*!\nSelamat datang di Bot WhatsApp *Aptika Tools*.\nStatus Smart Chat AI: *${aiStatusText}*\n\n` +
@@ -394,33 +393,36 @@ async function handleIncomingMessage(msg, sendSafeMessage) {
     }
 
     // 6. Baca Tabel 'magangs'
-    if (lowerText.includes('magang')) {
+    const daftarBulan = [
+        { num: 1, nama: 'Januari', regex: /\b(januari|jan)\b/i },
+        { num: 2, nama: 'Februari', regex: /\b(februari|feb)\b/i },
+        { num: 3, nama: 'Maret', regex: /\b(maret|mar)\b/i },
+        { num: 4, nama: 'April', regex: /\b(april|apr)\b/i },
+        { num: 5, nama: 'Mei', regex: /\b(mei)\b/i },
+        { num: 6, nama: 'Juni', regex: /\b(juni|jun)\b/i },
+        { num: 7, nama: 'Juli', regex: /\b(juli|jul)\b/i },
+        { num: 8, nama: 'Agustus', regex: /\b(agustus|agu|agt)\b/i },
+        { num: 9, nama: 'September', regex: /\b(september|sep)\b/i },
+        { num: 10, nama: 'Oktober', regex: /\b(oktober|okt)\b/i },
+        { num: 11, nama: 'November', regex: /\b(november|nov)\b/i },
+        { num: 12, nama: 'Desember', regex: /\b(desember|des)\b/i },
+    ];
+
+    const bulanDipilih = daftarBulan.find((b) => b.regex.test(lowerText));
+    const isMagangCmd = isGroup
+        ? ['info magang', '/magang'].includes(lowerText) ||
+          (lowerText.startsWith('magang ') && Boolean(bulanDipilih))
+        : lowerText.includes('magang');
+
+    if (isMagangCmd) {
         try {
-            const daftarBulan = [
-                { num: 1, nama: 'Januari', regex: /\b(januari|jan)\b/i },
-                { num: 2, nama: 'Februari', regex: /\b(februari|feb)\b/i },
-                { num: 3, nama: 'Maret', regex: /\b(maret|mar)\b/i },
-                { num: 4, nama: 'April', regex: /\b(april|apr)\b/i },
-                { num: 5, nama: 'Mei', regex: /\b(mei)\b/i },
-                { num: 6, nama: 'Juni', regex: /\b(juni|jun)\b/i },
-                { num: 7, nama: 'Juli', regex: /\b(juli|jul)\b/i },
-                { num: 8, nama: 'Agustus', regex: /\b(agustus|agu|agt)\b/i },
-                { num: 9, nama: 'September', regex: /\b(september|sep)\b/i },
-                { num: 10, nama: 'Oktober', regex: /\b(oktober|okt)\b/i },
-                { num: 11, nama: 'November', regex: /\b(november|nov)\b/i },
-                { num: 12, nama: 'Desember', regex: /\b(desember|des)\b/i },
-            ];
-
-            const bulanDipilih = daftarBulan.find((b) => b.regex.test(lowerText));
-
             if (bulanDipilih) {
                 const m = bulanDipilih.num;
                 const [bulanRows] = await db.query(
                     `SELECT * FROM magangs WHERE
                         (MONTH(tgl_mulai_magang) <= MONTH(tgl_selesai_magang) AND ? BETWEEN MONTH(tgl_mulai_magang) AND MONTH(tgl_selesai_magang))
-                        OR (MONTH(tgl_mulai_magang) > MONTH(tgl_selesai_magang) AND (? >= MONTH(tgl_mulai_magang) OR ? <= MONTH(tgl_selesai_magang)))
-                        OR MONTH(created_at) = ?`,
-                    [m, m, m, m]
+                        OR (MONTH(tgl_mulai_magang) > MONTH(tgl_selesai_magang) AND (? >= MONTH(tgl_mulai_magang) OR ? <= MONTH(tgl_selesai_magang)))`,
+                    [m, m, m]
                 );
 
                 let daftarPerBulan = '';
@@ -461,7 +463,11 @@ async function handleIncomingMessage(msg, sendSafeMessage) {
     }
 
     // 7. Baca Tabel 'pegawai'
-    if (lowerText.includes('pegawai')) {
+    const isPegawaiCmd = isGroup
+        ? ['info pegawai', 'daftar pegawai', '/pegawai'].includes(lowerText)
+        : lowerText.includes('pegawai');
+
+    if (isPegawaiCmd) {
         try {
             const [rows] = await db.query('SELECT * FROM pegawai LIMIT 10');
             const [countResult] = await db.query('SELECT COUNT(*) as total FROM pegawai');
@@ -480,7 +486,11 @@ async function handleIncomingMessage(msg, sendSafeMessage) {
     }
 
     // 8. Baca Tabel 'tasks'
-    if (lowerText.includes('tugas') || lowerText.includes('rapat')) {
+    const isTugasCmd = isGroup
+        ? ['info tugas', 'daftar tugas', '/tugas'].includes(lowerText)
+        : lowerText.includes('tugas') || lowerText.includes('rapat');
+
+    if (isTugasCmd) {
         try {
             const [rows] = await db.query('SELECT * FROM tasks ORDER BY id DESC LIMIT 5');
             if (rows.length === 0) {
@@ -503,7 +513,11 @@ async function handleIncomingMessage(msg, sendSafeMessage) {
     }
 
     // 9. Baca Tabel 'daftar_aset_tis'
-    if (lowerText.includes('aset')) {
+    const isAsetCmd = isGroup
+        ? ['daftar aset', 'info aset', '/aset'].includes(lowerText)
+        : lowerText.includes('aset');
+
+    if (isAsetCmd) {
         try {
             const [rows] = await db.query('SELECT * FROM daftar_aset_tis LIMIT 10');
             const [countResult] = await db.query('SELECT COUNT(*) as total FROM daftar_aset_tis');
