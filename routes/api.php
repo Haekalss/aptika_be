@@ -1895,6 +1895,21 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
                     'update'  => 'smki.matrix-competency.update',
                     'destroy' => 'smki.matrix-competency.destroy',
                 ]);
+
+            // Formulir Rekomendasi Minimum Keamanan Aplikasi SPBE berbasis Web (FR-041)
+            Route::get('rekomendasi-keamanan-web/template-checklists', [\App\Http\Controllers\Smki\SmkiRekomendasiKeamananWebController::class, 'templateChecklists'])
+                ->name('smki.rekomendasi-keamanan-web.template-checklists');
+            Route::get('rekomendasi-keamanan-web/{id}/export-docx', [\App\Http\Controllers\Smki\SmkiRekomendasiKeamananWebController::class, 'exportDocx'])
+                ->name('smki.rekomendasi-keamanan-web.export-docx');
+            Route::apiResource('rekomendasi-keamanan-web', \App\Http\Controllers\Smki\SmkiRekomendasiKeamananWebController::class)
+                ->parameters(['rekomendasi-keamanan-web' => 'id'])
+                ->names([
+                    'index'   => 'smki.rekomendasi-keamanan-web.index',
+                    'store'   => 'smki.rekomendasi-keamanan-web.store',
+                    'show'    => 'smki.rekomendasi-keamanan-web.show',
+                    'update'  => 'smki.rekomendasi-keamanan-web.update',
+                    'destroy' => 'smki.rekomendasi-keamanan-web.destroy',
+                ]);
         });
 
     // =================================================                ]);

@@ -1,0 +1,452 @@
+[
+  {
+    "kategori_kode": "A",
+    "kategori_nama": "Autentikasi",
+    "nomor_butir": 1,
+    "rekomendasi": "Menggunakan manajemen kata sandi untuk proses autentikasi"
+  },
+  {
+    "kategori_kode": "A",
+    "kategori_nama": "Autentikasi",
+    "nomor_butir": 2,
+    "rekomendasi": "Menetapkan verifikasi kata sandi pada sisi server"
+  },
+  {
+    "kategori_kode": "A",
+    "kategori_nama": "Autentikasi",
+    "nomor_butir": 3,
+    "rekomendasi": "Kata sandi terdiri dari :jumlah karakter minimal 12 karakter;kombinasi jenis karakter minimal terdiri dari huruf besar, huruf kecil, simbol dan angka, tidak ada perulangan karakter; masa berlaku dari kata sandi minimal 6 bulan, dan tidak ada perulangan kata sandi"
+  },
+  {
+    "kategori_kode": "A",
+    "kategori_nama": "Autentikasi",
+    "nomor_butir": 4,
+    "rekomendasi": "Mengatur jumlah maksimum kesalahan dalam pemasukan kata sandi maksimal 3 kali percobaan"
+  },
+  {
+    "kategori_kode": "A",
+    "kategori_nama": "Autentikasi",
+    "nomor_butir": 5,
+    "rekomendasi": "Mengatur mekanisme pemulihan kata sandi"
+  },
+  {
+    "kategori_kode": "A",
+    "kategori_nama": "Autentikasi",
+    "nomor_butir": 6,
+    "rekomendasi": "Menjaga kerahasiaan kata sandi yang disimpan melalui mekanisme kriptografi"
+  },
+  {
+    "kategori_kode": "A",
+    "kategori_nama": "Autentikasi",
+    "nomor_butir": 7,
+    "rekomendasi": "Menggunakan jalur komunikasi yang diamankan untuk proses autentikasi"
+  },
+  {
+    "kategori_kode": "B",
+    "kategori_nama": "Manajemen Sesi",
+    "nomor_butir": 1,
+    "rekomendasi": "menggunakan pengendali sesi untuk proses manajemen sesi"
+  },
+  {
+    "kategori_kode": "B",
+    "kategori_nama": "Manajemen Sesi",
+    "nomor_butir": 2,
+    "rekomendasi": "menggunakan pengendali sesi yang disediakan oleh kerangka kerja aplikasi"
+  },
+  {
+    "kategori_kode": "B",
+    "kategori_nama": "Manajemen Sesi",
+    "nomor_butir": 3,
+    "rekomendasi": "mengatur pembuatan dan keacakan token sesi yang dihasilkan oleh pengendali sesi"
+  },
+  {
+    "kategori_kode": "B",
+    "kategori_nama": "Manajemen Sesi",
+    "nomor_butir": 4,
+    "rekomendasi": "mengatur kondisi dan jangka waktu habis sesi"
+  },
+  {
+    "kategori_kode": "B",
+    "kategori_nama": "Manajemen Sesi",
+    "nomor_butir": 5,
+    "rekomendasi": "validasi dan pencantuman session id"
+  },
+  {
+    "kategori_kode": "B",
+    "kategori_nama": "Manajemen Sesi",
+    "nomor_butir": 6,
+    "rekomendasi": "pelindungan terhadap lokasi dan pengiriman token untuk sesi terautentikasi"
+  },
+  {
+    "kategori_kode": "B",
+    "kategori_nama": "Manajemen Sesi",
+    "nomor_butir": 7,
+    "rekomendasi": "pelindungan terhadap duplikasi dan mekanisme persetujuan pengguna"
+  },
+  {
+    "kategori_kode": "C",
+    "kategori_nama": "Persyaratan Kontrol Akses",
+    "nomor_butir": 1,
+    "rekomendasi": "menetapkan otorisasi pengguna untuk membatasi kontrol akses;"
+  },
+  {
+    "kategori_kode": "C",
+    "kategori_nama": "Persyaratan Kontrol Akses",
+    "nomor_butir": 2,
+    "rekomendasi": "mengatur peringatan terhadap bahaya serangan otomatis apabila terjadi akses yang bersamaan atau akses yang terus-menerus pada fungsi"
+  },
+  {
+    "kategori_kode": "C",
+    "kategori_nama": "Persyaratan Kontrol Akses",
+    "nomor_butir": 3,
+    "rekomendasi": "mengatur antarmuka pada sisi administrator"
+  },
+  {
+    "kategori_kode": "C",
+    "kategori_nama": "Persyaratan Kontrol Akses",
+    "nomor_butir": 4,
+    "rekomendasi": "mengatur verifikasi kebenaran token ketika mengakses data dan informasi yang dikecualikan"
+  },
+  {
+    "kategori_kode": "D",
+    "kategori_nama": "Validasi Input",
+    "nomor_butir": 1,
+    "rekomendasi": "menerapkan fungsi validasi input pada sisi server"
+  },
+  {
+    "kategori_kode": "D",
+    "kategori_nama": "Validasi Input",
+    "nomor_butir": 2,
+    "rekomendasi": "menerapkan mekanisme penolakan input jika terjadi kesalahan validasi"
+  },
+  {
+    "kategori_kode": "D",
+    "kategori_nama": "Validasi Input",
+    "nomor_butir": 3,
+    "rekomendasi": "memastikan runtime environment aplikasi tidak rentan terhadap serangan validasi input"
+  },
+  {
+    "kategori_kode": "D",
+    "kategori_nama": "Validasi Input",
+    "nomor_butir": 4,
+    "rekomendasi": "melakukan validasi positif pada seluruh input"
+  },
+  {
+    "kategori_kode": "D",
+    "kategori_nama": "Validasi Input",
+    "nomor_butir": 5,
+    "rekomendasi": "melakukan filter terhadap data yang tidak dipercaya"
+  },
+  {
+    "kategori_kode": "D",
+    "kategori_nama": "Validasi Input",
+    "nomor_butir": 6,
+    "rekomendasi": "menggunakan fitur kode dinamis"
+  },
+  {
+    "kategori_kode": "D",
+    "kategori_nama": "Validasi Input",
+    "nomor_butir": 7,
+    "rekomendasi": "melakukan pelindungan terhadap akses yang mengandung konten skrip"
+  },
+  {
+    "kategori_kode": "D",
+    "kategori_nama": "Validasi Input",
+    "nomor_butir": 8,
+    "rekomendasi": "melakukan pelindungan dari serangan injeksi basis data"
+  },
+  {
+    "kategori_kode": "E",
+    "kategori_nama": "Kriptografi pada verifikasi statis",
+    "nomor_butir": 1,
+    "rekomendasi": "menggunakan algoritma kriptografi, modul kriptografi, protokol kriptografi, dan kunci kriptografi sesuai dengan panduan keamanan termutakhir"
+  },
+  {
+    "kategori_kode": "E",
+    "kategori_nama": "Kriptografi pada verifikasi statis",
+    "nomor_butir": 2,
+    "rekomendasi": "melakukan autentikasi data yang dienkripsi"
+  },
+  {
+    "kategori_kode": "E",
+    "kategori_nama": "Kriptografi pada verifikasi statis",
+    "nomor_butir": 3,
+    "rekomendasi": "menerapkan manajemen kunci kriptografi"
+  },
+  {
+    "kategori_kode": "E",
+    "kategori_nama": "Kriptografi pada verifikasi statis",
+    "nomor_butir": 4,
+    "rekomendasi": "membuat angka acak yang menggunakan generator angka acak kriptografi"
+  },
+  {
+    "kategori_kode": "F",
+    "kategori_nama": "Penanganan eror dan pencatatan log",
+    "nomor_butir": 1,
+    "rekomendasi": "mengatur konten pesan yang ditampilkan ketika terjadi kesalahan"
+  },
+  {
+    "kategori_kode": "F",
+    "kategori_nama": "Penanganan eror dan pencatatan log",
+    "nomor_butir": 2,
+    "rekomendasi": "menggunakan metode penanganan eror untuk mencegah kesalahan terprediksi dan tidak terduga serta menangani seluruh pengecualian yang tidak ditangani"
+  },
+  {
+    "kategori_kode": "F",
+    "kategori_nama": "Penanganan eror dan pencatatan log",
+    "nomor_butir": 3,
+    "rekomendasi": "tidak mencantumkan informasi yang dikecualikan dalam pencatatan log"
+  },
+  {
+    "kategori_kode": "F",
+    "kategori_nama": "Penanganan eror dan pencatatan log",
+    "nomor_butir": 4,
+    "rekomendasi": "mengatur cakupan log yang dicatat untuk mendukung upaya penyelidikan ketika terjadi insiden"
+  },
+  {
+    "kategori_kode": "F",
+    "kategori_nama": "Penanganan eror dan pencatatan log",
+    "nomor_butir": 5,
+    "rekomendasi": "mengatur pelindungan log aplikasi dari akses dan modifikasi yang tidak sah"
+  },
+  {
+    "kategori_kode": "F",
+    "kategori_nama": "Penanganan eror dan pencatatan log",
+    "nomor_butir": 6,
+    "rekomendasi": "melakukan enkripsi pada data yang disimpan untuk mencegah injeksi log"
+  },
+  {
+    "kategori_kode": "F",
+    "kategori_nama": "Penanganan eror dan pencatatan log",
+    "nomor_butir": 7,
+    "rekomendasi": "melakukan sinkronisasi sumber waktu sesuai dengan zona waktu dan waktu yang benar"
+  },
+  {
+    "kategori_kode": "G",
+    "kategori_nama": "Proteksi Data",
+    "nomor_butir": 1,
+    "rekomendasi": "melakukan identifikasi dan penyimpanan salinan informasi yang dikecualikan"
+  },
+  {
+    "kategori_kode": "G",
+    "kategori_nama": "Proteksi Data",
+    "nomor_butir": 2,
+    "rekomendasi": "melakukan pelindungan dari akses yang tidak sah terhadap informasi yang dikecualikan yang disimpan sementara dalam aplikasi"
+  },
+  {
+    "kategori_kode": "G",
+    "kategori_nama": "Proteksi Data",
+    "nomor_butir": 3,
+    "rekomendasi": "melakukan pertukaran, penghapusan, dan audit informasi yang dikecualikan"
+  },
+  {
+    "kategori_kode": "G",
+    "kategori_nama": "Proteksi Data",
+    "nomor_butir": 4,
+    "rekomendasi": "meminimalkan parameter yang dibutuhkan untuk request kepada server"
+  },
+  {
+    "kategori_kode": "G",
+    "kategori_nama": "Proteksi Data",
+    "nomor_butir": 5,
+    "rekomendasi": "memastikan data disimpan dengan aman"
+  },
+  {
+    "kategori_kode": "G",
+    "kategori_nama": "Proteksi Data",
+    "nomor_butir": 6,
+    "rekomendasi": "menentukan metode untuk menghapus dan mengekspor data sesuai permintaan pengguna"
+  },
+  {
+    "kategori_kode": "G",
+    "kategori_nama": "Proteksi Data",
+    "nomor_butir": 7,
+    "rekomendasi": "membersihkan memori setelah tidak diperlukan"
+  },
+  {
+    "kategori_kode": "H",
+    "kategori_nama": "Keamanan Komunikasi",
+    "nomor_butir": 1,
+    "rekomendasi": "menggunakan komunikasi terenkripsi"
+  },
+  {
+    "kategori_kode": "H",
+    "kategori_nama": "Keamanan Komunikasi",
+    "nomor_butir": 2,
+    "rekomendasi": "mengatur koneksi masuk dan keluar yang aman dan terenkripsi dari sisi pengguna"
+  },
+  {
+    "kategori_kode": "H",
+    "kategori_nama": "Keamanan Komunikasi",
+    "nomor_butir": 3,
+    "rekomendasi": "mengatur jenis algoritma yang digunakan dan alat pengujiannya"
+  },
+  {
+    "kategori_kode": "H",
+    "kategori_nama": "Keamanan Komunikasi",
+    "nomor_butir": 4,
+    "rekomendasi": "mengatur aktivasi dan konfigurasi sertifikat elektronik yang diterbitkan oleh penyelenggara sertifikasi elektronik"
+  },
+  {
+    "kategori_kode": "I",
+    "kategori_nama": "Pengendalian Kode Berbahaya",
+    "nomor_butir": 1,
+    "rekomendasi": "menggunakan analisis kode dalam kontrol kode berbahaya"
+  },
+  {
+    "kategori_kode": "I",
+    "kategori_nama": "Pengendalian Kode Berbahaya",
+    "nomor_butir": 2,
+    "rekomendasi": "memastikan kode sumber aplikasi dan pustaka tidak mengandung kode berbahaya dan fungsionalitas lain yang tidak diinginkan"
+  },
+  {
+    "kategori_kode": "I",
+    "kategori_nama": "Pengendalian Kode Berbahaya",
+    "nomor_butir": 3,
+    "rekomendasi": "mengatur izin terkait fitur atau sensor terkait privasi"
+  },
+  {
+    "kategori_kode": "I",
+    "kategori_nama": "Pengendalian Kode Berbahaya",
+    "nomor_butir": 4,
+    "rekomendasi": "mengatur pelindungan integritas"
+  },
+  {
+    "kategori_kode": "I",
+    "kategori_nama": "Pengendalian Kode Berbahaya",
+    "nomor_butir": 5,
+    "rekomendasi": "mengatur mekanisme fitur pembaruan"
+  },
+  {
+    "kategori_kode": "J",
+    "kategori_nama": "Logika Bisnis",
+    "nomor_butir": 1,
+    "rekomendasi": "memproses alur logika bisnis dalam urutan langkah dan waktu yang realistis"
+  },
+  {
+    "kategori_kode": "J",
+    "kategori_nama": "Logika Bisnis",
+    "nomor_butir": 2,
+    "rekomendasi": "memastikan logika bisnis memiliki batasan dan validasi"
+  },
+  {
+    "kategori_kode": "J",
+    "kategori_nama": "Logika Bisnis",
+    "nomor_butir": 3,
+    "rekomendasi": "memonitor aktivitas yang tidak biasa"
+  },
+  {
+    "kategori_kode": "J",
+    "kategori_nama": "Logika Bisnis",
+    "nomor_butir": 4,
+    "rekomendasi": "membantu dalam kontrol anti otomatisasi"
+  },
+  {
+    "kategori_kode": "J",
+    "kategori_nama": "Logika Bisnis",
+    "nomor_butir": 5,
+    "rekomendasi": "memberikan peringatan ketika terjadi serangan otomatis atau aktivitas yang tidak biasa"
+  },
+  {
+    "kategori_kode": "K",
+    "kategori_nama": "File",
+    "nomor_butir": 1,
+    "rekomendasi": "mengatur jumlah file untuk setiap pengguna dan kuota ukuran file yang diunggah"
+  },
+  {
+    "kategori_kode": "K",
+    "kategori_nama": "File",
+    "nomor_butir": 2,
+    "rekomendasi": "melakukan validasi file sesuai dengan tipe konten yang diharapkan"
+  },
+  {
+    "kategori_kode": "K",
+    "kategori_nama": "File",
+    "nomor_butir": 3,
+    "rekomendasi": "melakukan pelindungan terhadap metadata input dan metadata file"
+  },
+  {
+    "kategori_kode": "K",
+    "kategori_nama": "File",
+    "nomor_butir": 4,
+    "rekomendasi": "melakukan pemindaian file yang diperoleh dari sumber yang tidak dipercaya"
+  },
+  {
+    "kategori_kode": "K",
+    "kategori_nama": "File",
+    "nomor_butir": 5,
+    "rekomendasi": "melakukan konfigurasi server untuk mengunduh file sesuai ekstensi yang ditentukan"
+  },
+  {
+    "kategori_kode": "L",
+    "kategori_nama": "Keamanan API dan Web Services",
+    "nomor_butir": 1,
+    "rekomendasi": "melakukan konfigurasi layanan web"
+  },
+  {
+    "kategori_kode": "L",
+    "kategori_nama": "Keamanan API dan Web Services",
+    "nomor_butir": 2,
+    "rekomendasi": "memverifikasi uniform resource identifier API tidak menampilkan informasi yang berpotensi sebagai celah keamanan"
+  },
+  {
+    "kategori_kode": "L",
+    "kategori_nama": "Keamanan API dan Web Services",
+    "nomor_butir": 3,
+    "rekomendasi": "membuat keputusan otorisasi"
+  },
+  {
+    "kategori_kode": "L",
+    "kategori_nama": "Keamanan API dan Web Services",
+    "nomor_butir": 4,
+    "rekomendasi": "menampilkan metode RESTful hypertext transfer protocol apabila input pengguna dinyatakan valid"
+  },
+  {
+    "kategori_kode": "L",
+    "kategori_nama": "Keamanan API dan Web Services",
+    "nomor_butir": 5,
+    "rekomendasi": "menggunakan validasi skema dan verifikasi sebelum menerima input"
+  },
+  {
+    "kategori_kode": "L",
+    "kategori_nama": "Keamanan API dan Web Services",
+    "nomor_butir": 6,
+    "rekomendasi": "menggunakan metode pelindungan layanan berbasis web"
+  },
+  {
+    "kategori_kode": "L",
+    "kategori_nama": "Keamanan API dan Web Services",
+    "nomor_butir": 7,
+    "rekomendasi": "menerapkan kontrol anti otomatisasi"
+  },
+  {
+    "kategori_kode": "M",
+    "kategori_nama": "Keamanan Konfigurasi",
+    "nomor_butir": 1,
+    "rekomendasi": "mengkonfigurasi server sesuai rekomendasi server aplikasi dan kerangka kerja aplikasi yang digunakan"
+  },
+  {
+    "kategori_kode": "M",
+    "kategori_nama": "Keamanan Konfigurasi",
+    "nomor_butir": 2,
+    "rekomendasi": "mendokumentasi, menyalin konfigurasi, dan semua dependensi"
+  },
+  {
+    "kategori_kode": "M",
+    "kategori_nama": "Keamanan Konfigurasi",
+    "nomor_butir": 3,
+    "rekomendasi": "menghapus fitur, dokumentasi, sampel, dan konfigurasi yang tidak diperlukan"
+  },
+  {
+    "kategori_kode": "M",
+    "kategori_nama": "Keamanan Konfigurasi",
+    "nomor_butir": 4,
+    "rekomendasi": "memvalidasi integritas aset jika aset aplikasi diakses secara eksternal"
+  },
+  {
+    "kategori_kode": "M",
+    "kategori_nama": "Keamanan Konfigurasi",
+    "nomor_butir": 5,
+    "rekomendasi": "menggunakan respons aplikasi dan konten yang aman"
+  }
+]
