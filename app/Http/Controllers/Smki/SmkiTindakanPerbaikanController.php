@@ -36,11 +36,11 @@ class SmkiTindakanPerbaikanController extends Controller
         ]);
         $query = SmkiTindakanPerbaikan::visibleTo($request->user());
         if (filled($filters['search'] ?? null)) {
-            $query->where(function ($query) use ($filters) {
-                foreach (['nomor_laporan', 'area', 'deskripsi', 'dilaporkan_oleh_nama'] as $field) {
-                    $query->orWhere($field, 'like', '%'.$filters['search'].'%');
-                }
-            });
+            $term = '%' . $filters['search'] . '%';
+            $query->where(fn ($q) => $q->where('nomor_laporan', 'like', $term)
+                ->orWhere('area', 'like', $term)
+                ->orWhere('deskripsi', 'like', $term)
+                ->orWhere('dilaporkan_oleh_nama', 'like', $term));
         }
         if (filled($filters['status'] ?? null)) {
             $query->where(in_array($filters['status'], ['Open', 'Close'], true) ? 'verifikasi' : 'status', $filters['status']);

@@ -137,69 +137,70 @@ class SmkiLaporanAuditDocxService
             // Baris 0 adalah Header
             // Baris 1 adalah Template baris kosong
             if ($rows1->length >= 2) {
-                $templateRow = $rows1->item(1);
-
-                if ($findings->isEmpty()) {
-                    $this->setCellText($xpath, $dom, $templateRow, 0, '1');
-                    $this->setCellText($xpath, $dom, $templateRow, 1, $tanggalAuditFormatted);
-                    $this->setCellText($xpath, $dom, $templateRow, 2, '-');
-                    $this->setCellText($xpath, $dom, $templateRow, 3, '-');
-                    $this->setCellText($xpath, $dom, $templateRow, 4, 'Tidak ada temuan.');
-                } else {
-                    $first = true;
-                    foreach ($findings as $idx => $f) {
-                        $fDate = $f->tanggal_audit
-                            ? Carbon::parse($f->tanggal_audit)->translatedFormat('d F Y')
-                            : $tanggalAuditFormatted;
-
-                        $desc = $f->deskripsi_temuan;
-                        if (!empty($f->rekomendasi)) {
-                            $desc .= "\n\nRekomendasi: " . $f->rekomendasi;
-                        }
-
-                        if ($first) {
-                            $currentRow = $templateRow;
-                            $first = false;
-                        } else {
-                            $currentRow = $templateRow->cloneNode(true);
-                            $table1->appendChild($currentRow);
-                        }
-
-                        $this->setCellText($xpath, $dom, $currentRow, 0, (string)($idx + 1));
-                        $this->setCellText($xpath, $dom, $currentRow, 1, $fDate);
-                        $this->setCellText($xpath, $dom, $currentRow, 2, $f->kategori_temuan ?: '-');
-                        $this->setCellText($xpath, $dom, $currentRow, 3, $f->klausul_annex ?: '-');
-                        $this->setCellText($xpath, $dom, $currentRow, 4, $desc);
-                    }
-                }
+                $this->populateFindingRows($xpath, $dom, $table1, $rows1->item(1), $findings, $tanggalAuditFormatted);
             }
         }
 
-        // Table 2: Tanda Tangan
         if ($tables->length >= 3) {
-            $table2 = $tables->item(2);
-            $rows2 = $xpath->query('w:tr', $table2);
-
-            $todayFormatted = Carbon::now()->translatedFormat('d F Y');
-            if ($rows2->length > 0) {
-                $this->setCellText($xpath, $dom, $rows2->item(0), 0, 'Bandung, ' . $todayFormatted);
-                $this->setCellText($xpath, $dom, $rows2->item(0), 1, 'Bandung, ' . $todayFormatted);
-            }
-            if ($rows2->length > 1) {
-                $cellsRow1 = $xpath->query('w:tc', $rows2->item(1));
-                if ($cellsRow1->length > 0) {
-                    $this->fillSignatureCell($zip, $dom, $xpath, $cellsRow1->item(0), 'Auditor,', $auditorName);
-                }
-                if ($cellsRow1->length > 1) {
-                    $this->fillSignatureCell($zip, $dom, $xpath, $cellsRow1->item(1), 'Auditee,', $auditeeName);
-                }
-            }
+            $this->fillSignaturesTable2($zip, $dom, $xpath, $tables->item(2), $auditorName, $auditeeName);
         }
 
         $zip->addFromString('word/document.xml', $dom->saveXML());
         $zip->close();
 
         return $outputPath;
+    }
+
+    private function fillSignaturesTable2(ZipArchive $zip, DOMDocument $dom, DOMXPath $xpath, DOMElement $table2, string $auditorName, string $auditeeName): void
+    {
+        $rows2 = $xpath->query('w:tr', $table2);
+        $todayFormatted = Carbon::now()->translatedFormat('d F Y');
+        if ($rows2->length > 0) {
+            $this->setCellText($xpath, $dom, $rows2->item(0), 0, 'Bandung, ' . $todayFormatted);
+            $this->setCellText($xpath, $dom, $rows2->item(0), 1, 'Bandung, ' . $todayFormatted);
+        }
+        if ($rows2->length > 1) {
+            $cellsRow1 = $xpath->query('w:tc', $rows2->item(1));
+            if ($cellsRow1->length > 0) {
+                $this->fillSignatureCell($zip, $dom, $xpath, $cellsRow1->item(0), 'Auditor,', $auditorName);
+            }
+            if ($cellsRow1->length > 1) {
+                $this->fillSignatureCell($zip, $dom, $xpath, $cellsRow1->item(1), 'Auditee,', $auditeeName);
+            }
+        }
+    }
+
+    private function populateFindingRows(DOMXPath $xpath, DOMDocument $dom, DOMElement $table, DOMElement $templateRow, $findings, string $fallbackDate): void
+    {
+        if ($findings->isEmpty()) {
+            $this->setCellText($xpath, $dom, $templateRow, 0, '1');
+            $this->setCellText($xpath, $dom, $templateRow, 1, $fallbackDate);
+            $this->setCellText($xpath, $dom, $templateRow, 2, '-');
+            $this->setCellText($xpath, $dom, $templateRow, 3, '-');
+            $this->setCellText($xpath, $dom, $templateRow, 4, 'Tidak ada temuan.');
+            return;
+        }
+
+        foreach ($findings as $idx => $finding) {
+            $row = $idx === 0 ? $templateRow : $templateRow->cloneNode(true);
+            if ($idx > 0) {
+                $table->appendChild($row);
+            }
+
+            $date = $finding->tanggal_audit
+                ? Carbon::parse($finding->tanggal_audit)->translatedFormat('d F Y')
+                : $fallbackDate;
+            $description = $finding->deskripsi_temuan;
+            if (!empty($finding->rekomendasi)) {
+                $description .= "\n\nRekomendasi: " . $finding->rekomendasi;
+            }
+
+            $this->setCellText($xpath, $dom, $row, 0, (string) ($idx + 1));
+            $this->setCellText($xpath, $dom, $row, 1, $date);
+            $this->setCellText($xpath, $dom, $row, 2, $finding->kategori_temuan ?: '-');
+            $this->setCellText($xpath, $dom, $row, 3, $finding->klausul_annex ?: '-');
+            $this->setCellText($xpath, $dom, $row, 4, $description);
+        }
     }
 
     /**

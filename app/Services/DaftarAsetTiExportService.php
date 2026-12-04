@@ -318,25 +318,30 @@ class DaftarAsetTiExportService
             }
         }
 
-        // Fallback jika belum tersalin: ekstrak langsung dari berkas template excel
-        $refFile = 'D:/1. KULIAH/NEW APTIKA TOOLS/Daftar Aset TI_Bidang APTIKA.xlsx';
-        if (file_exists($refFile)) {
-            $zip = new \ZipArchive();
-            if ($zip->open($refFile) === true) {
-                $imgData = $zip->getFromName('xl/media/image1.png');
-                $zip->close();
-                if ($imgData) {
-                    $savePath = storage_path('app/templates/tte_kabid_aptika.png');
-                    if (!is_dir(dirname($savePath))) {
-                        mkdir(dirname($savePath), 0777, true);
-                    }
-                    file_put_contents($savePath, $imgData);
-                    return $savePath;
-                }
-            }
-        }
+        return $this->extractFallbackTteFromRef();
+    }
 
-        return null;
+    private function extractFallbackTteFromRef(): ?string
+    {
+        $refFile = 'D:/1. KULIAH/NEW APTIKA TOOLS/Daftar Aset TI_Bidang APTIKA.xlsx';
+        if (!file_exists($refFile)) {
+            return null;
+        }
+        $zip = new \ZipArchive();
+        if ($zip->open($refFile) !== true) {
+            return null;
+        }
+        $imgData = $zip->getFromName('xl/media/image1.png');
+        $zip->close();
+        if (!$imgData) {
+            return null;
+        }
+        $savePath = storage_path('app/templates/tte_kabid_aptika.png');
+        if (!is_dir(dirname($savePath))) {
+            mkdir(dirname($savePath), 0777, true);
+        }
+        file_put_contents($savePath, $imgData);
+        return $savePath;
     }
 }
 

@@ -10,6 +10,7 @@ use App\Models\MasterLevelAkses;
 use App\Models\MasterSistemAplikasi;
 use App\Models\MasterUnitKerja;
 use App\Services\HakAksesTiDocxService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -36,16 +37,7 @@ class HakAksesTiController extends Controller
         ])->orderBy('id_hak_akses', 'desc');
 
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('nomor_request', 'like', "%{$search}%")
-                  ->orWhere('nama_pemohon', 'like', "%{$search}%")
-                  ->orWhere('nip_id_pegawai', 'like', "%{$search}%")
-                  ->orWhere('jabatan', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%")
-                  ->orWhereHas('unitKerja', fn($u) => $u->where('nama_unit', 'like', "%{$search}%"))
-                  ->orWhereHas('sistemAplikasi', fn($s) => $s->where('nama_sistem', 'like', "%{$search}%"));
-            });
+            $this->applySearchFilters($query, trim((string) $request->input('search')));
         }
 
         if ($request->filled('jenis_permohonan')) {
@@ -60,14 +52,22 @@ class HakAksesTiController extends Controller
             $query->where('sifat_akses', $request->input('sifat_akses'));
         }
 
-        // Statistik global
-        $base = HakAksesTi::query();
+        // Statistik global (satu query agregasi kondisional)
+        $statsRow = HakAksesTi::query()->selectRaw(
+            "COUNT(*) AS total_permohonan,
+             COALESCE(SUM(CASE WHEN status_permohonan = ? THEN 1 ELSE 0 END), 0) AS permohonan_disetujui,
+             COALESCE(SUM(CASE WHEN sifat_akses = ? THEN 1 ELSE 0 END), 0) AS akses_permanen,
+             COALESCE(SUM(CASE WHEN sifat_akses = ? THEN 1 ELSE 0 END), 0) AS akses_sementara,
+             COALESCE(SUM(CASE WHEN status_permohonan = ? THEN 1 ELSE 0 END), 0) AS menunggu",
+            ['Disetujui', 'Permanen', 'Sementara', 'Menunggu']
+        )->first();
+
         $stats = [
-            'total_permohonan'   => (clone $base)->count(),
-            'permohonan_disetujui' => (clone $base)->where('status_permohonan', 'Disetujui')->count(),
-            'akses_permanen'     => (clone $base)->where('sifat_akses', 'Permanen')->count(),
-            'akses_sementara'    => (clone $base)->where('sifat_akses', 'Sementara')->count(),
-            'menunggu'           => (clone $base)->where('status_permohonan', 'Menunggu')->count(),
+            'total_permohonan'     => (int) ($statsRow->total_permohonan ?? 0),
+            'permohonan_disetujui' => (int) ($statsRow->permohonan_disetujui ?? 0),
+            'akses_permanen'       => (int) ($statsRow->akses_permanen ?? 0),
+            'akses_sementara'      => (int) ($statsRow->akses_sementara ?? 0),
+            'menunggu'             => (int) ($statsRow->menunggu ?? 0),
         ];
 
         $perPage = (int) $request->input('per_page', 10);
@@ -325,5 +325,27 @@ class HakAksesTiController extends Controller
                 'message' => 'Gagal menghasilkan dokumen FR-018: ' . $e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * Pencarian lintas kolom + relasi memakai subquery FK (`whereIn`).
+     */
+    private function applySearchFilters(Builder $query, string $search): void
+    {
+        $like = "%{$search}%";
+
+        $query->where(function (Builder $q) use ($like) {
+            $q->where('nomor_request', 'like', $like)
+                ->orWhere('nama_pemohon', 'like', $like)
+                ->orWhere('nip_id_pegawai', 'like', $like)
+                ->orWhere('jabatan', 'like', $like)
+                ->orWhere('email', 'like', $like)
+                ->orWhereIn('id_unit_kerja', MasterUnitKerja::query()
+                    ->select('id_unit_kerja')
+                    ->where('nama_unit', 'like', $like))
+                ->orWhereIn('id_sistem_aplikasi', MasterSistemAplikasi::query()
+                    ->select('id_sistem_aplikasi')
+                    ->where('nama_sistem', 'like', $like));
+        });
     }
 }

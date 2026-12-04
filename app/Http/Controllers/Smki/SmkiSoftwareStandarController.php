@@ -31,15 +31,7 @@ class SmkiSoftwareStandarController extends Controller
 
         // Filter Pencarian Teks
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('nama_software', 'like', "%{$search}%")
-                  ->orWhere('versi', 'like', "%{$search}%")
-                  ->orWhere('keterangan', 'like', "%{$search}%")
-                  ->orWhereHas('kategori', fn($k) => $k->where('nama_kategori', 'like', "%{$search}%"))
-                  ->orWhereHas('tipeSoftware', fn($t) => $t->where('nama_tipe_software', 'like', "%{$search}%"))
-                  ->orWhereHas('penyediaBarang', fn($p) => $p->where('nama_penyedia_barang', 'like', "%{$search}%"));
-            });
+            $this->applySearchFilters($query, trim((string) $request->input('search')));
         }
 
         // Filter Kategori
@@ -71,17 +63,17 @@ class SmkiSoftwareStandarController extends Controller
         $baseStatsQuery = SmkiSoftwareStandar::query();
         $totalSoftware = (clone $baseStatsQuery)->count();
 
-        $totalLisensi = (clone $baseStatsQuery)->whereHas('kategori', function ($k) {
-            $k->where('nama_kategori', 'like', '%Lisensi%');
-        })->count();
+        $totalLisensi = (clone $baseStatsQuery)->whereIn('kategori_id', SmkiKategori::query()
+            ->select('id')
+            ->where('nama_kategori', 'like', '%Lisensi%'))->count();
 
-        $totalOpenSource = (clone $baseStatsQuery)->whereHas('kategori', function ($k) {
-            $k->where('nama_kategori', 'like', '%Open source%');
-        })->count();
+        $totalOpenSource = (clone $baseStatsQuery)->whereIn('kategori_id', SmkiKategori::query()
+            ->select('id')
+            ->where('nama_kategori', 'like', '%Open source%'))->count();
 
-        $totalInHouse = (clone $baseStatsQuery)->whereHas('kategori', function ($k) {
-            $k->where('nama_kategori', 'like', '%In house%');
-        })->count();
+        $totalInHouse = (clone $baseStatsQuery)->whereIn('kategori_id', SmkiKategori::query()
+            ->select('id')
+            ->where('nama_kategori', 'like', '%In house%'))->count();
 
         $totalVendor = (clone $baseStatsQuery)->distinct('penyedia_barang_id')->whereNotNull('penyedia_barang_id')->count('penyedia_barang_id');
 
@@ -308,14 +300,7 @@ class SmkiSoftwareStandarController extends Controller
         } else {
             // Terapkan filter jika ada
             if ($request->filled('search')) {
-                $search = trim($request->input('search'));
-                $query->where(function ($q) use ($search) {
-                    $q->where('nama_software', 'like', "%{$search}%")
-                      ->orWhere('versi', 'like', "%{$search}%")
-                      ->orWhereHas('kategori', fn($k) => $k->where('nama_kategori', 'like', "%{$search}%"))
-                      ->orWhereHas('tipeSoftware', fn($t) => $t->where('nama_tipe_software', 'like', "%{$search}%"))
-                      ->orWhereHas('penyediaBarang', fn($p) => $p->where('nama_penyedia_barang', 'like', "%{$search}%"));
-                });
+                $this->applySearchFilters($query, trim((string) $request->input('search')));
             }
 
             if ($request->filled('kategori_id')) {
@@ -358,5 +343,22 @@ class SmkiSoftwareStandarController extends Controller
                 'message' => 'Gagal menghasilkan dokumen FR-017: ' . $e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * Pencarian lintas kolom + master relasi memakai subquery FK (bukan correlated EXISTS).
+     */
+    private function applySearchFilters($query, string $search): void
+    {
+        $like = "%{$search}%";
+
+        $query->where(function ($q) use ($like) {
+            $q->where('nama_software', 'like', $like)
+                ->orWhere('versi', 'like', $like)
+                ->orWhere('keterangan', 'like', $like)
+                ->orWhereIn('kategori_id', SmkiKategori::query()->select('id')->where('nama_kategori', 'like', $like))
+                ->orWhereIn('tipe_software_id', SmkiTipeSoftware::query()->select('id')->where('nama_tipe_software', 'like', $like))
+                ->orWhereIn('penyedia_barang_id', SmkiPenyediaBarang::query()->select('id')->where('nama_penyedia_barang', 'like', $like));
+        });
     }
 }

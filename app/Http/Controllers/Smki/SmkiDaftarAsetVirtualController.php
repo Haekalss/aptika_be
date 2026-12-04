@@ -107,35 +107,7 @@ class SmkiDaftarAsetVirtualController extends Controller
         $input = $request->all();
 
         if ($form) {
-            foreach ([
-                'no_dokumen',
-                'no_revisi',
-                'tanggal_berlaku',
-                'kode_aset',
-                'nama_aset',
-                'lokasi_aset',
-            ] as $field) {
-                if (! array_key_exists($field, $input)) {
-                    $input[$field] = $form->getAttribute($field);
-                }
-            }
-
-            if (! array_key_exists('rows', $input)) {
-                $input['rows'] = $form->instances()
-                    ->get()
-                    ->map(fn ($instance) => $instance->only([
-                        'kode_aset',
-                        'nama_instance',
-                        'deskripsi',
-                        'tipe_virtualisasi',
-                        'alamat',
-                        'hostname',
-                        'spesifikasi',
-                        'pemilik',
-                        'klasifikasi',
-                    ]))
-                    ->all();
-            }
+            $this->mergeExistingFormDefaults($input, $form);
         }
 
         $data = Validator::make($input, [
@@ -173,24 +145,7 @@ class SmkiDaftarAsetVirtualController extends Controller
         ])->contains(fn ($field) => trim((string) ($row[$field] ?? '')) !== ''))->values();
 
         if ($isSaved) {
-            if ($filledRows->isEmpty()) {
-                throw ValidationException::withMessages([
-                    'rows' => ['Isi setidaknya satu baris instance virtualisasi.'],
-                ]);
-            }
-
-            foreach ($filledRows as $index => $row) {
-                $hasGeneratedCode = preg_match('/^(\d+)(\/.*)$/', trim((string) ($data['kode_aset'] ?? ''))) === 1;
-                if (
-                    (trim((string) ($row['kode_aset'] ?? '')) === '' && ! $hasGeneratedCode)
-                    || trim((string) ($row['nama_instance'] ?? '')) === ''
-                    || empty($row['klasifikasi'])
-                ) {
-                    throw ValidationException::withMessages([
-                        "rows.{$index}" => ['Setiap instance yang diisi wajib memiliki kode aset, nama instance, dan klasifikasi.'],
-                    ]);
-                }
-            }
+            $this->assertSavedRowsValid($filledRows, $data);
         } elseif ($filledRows->isEmpty() && collect([
             'no_dokumen',
             'no_revisi',
@@ -212,6 +167,47 @@ class SmkiDaftarAsetVirtualController extends Controller
         }
 
         return $data;
+    }
+
+    private function mergeExistingFormDefaults(array &$input, SmkiDaftarAsetVirtual $form): void
+    {
+        foreach (['no_dokumen', 'no_revisi', 'tanggal_berlaku', 'kode_aset', 'nama_aset', 'lokasi_aset'] as $field) {
+            if (!array_key_exists($field, $input)) {
+                $input[$field] = $form->getAttribute($field);
+            }
+        }
+
+        if (!array_key_exists('rows', $input)) {
+            $input['rows'] = $form->instances()
+                ->get()
+                ->map(fn ($instance) => $instance->only([
+                    'kode_aset', 'nama_instance', 'deskripsi', 'tipe_virtualisasi',
+                    'alamat', 'hostname', 'spesifikasi', 'pemilik', 'klasifikasi',
+                ]))
+                ->all();
+        }
+    }
+
+    private function assertSavedRowsValid($filledRows, array $data): void
+    {
+        if ($filledRows->isEmpty()) {
+            throw ValidationException::withMessages([
+                'rows' => ['Isi setidaknya satu baris instance virtualisasi.'],
+            ]);
+        }
+
+        $hasGeneratedCode = preg_match('/^(\d+)(\/.*)$/', trim((string) ($data['kode_aset'] ?? ''))) === 1;
+        foreach ($filledRows as $index => $row) {
+            if (
+                (trim((string) ($row['kode_aset'] ?? '')) === '' && !$hasGeneratedCode)
+                || trim((string) ($row['nama_instance'] ?? '')) === ''
+                || empty($row['klasifikasi'])
+            ) {
+                throw ValidationException::withMessages([
+                    "rows.{$index}" => ['Setiap instance yang diisi wajib memiliki kode aset, nama instance, dan klasifikasi.'],
+                ]);
+            }
+        }
     }
 
     private function findVisible(Request $request, string $id): SmkiDaftarAsetVirtual

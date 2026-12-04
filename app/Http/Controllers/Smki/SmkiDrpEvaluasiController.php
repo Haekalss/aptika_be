@@ -8,7 +8,9 @@ use App\Models\SmkiDrpEvaluasiProses;
 use App\Models\SmkiDrpEvaluasiTim;
 use App\Models\SmkiDrpEvaluasiWaktu;
 use App\Services\SmkiDrpEvaluasiDocxService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,58 +30,45 @@ class SmkiDrpEvaluasiController extends Controller
     public function index(Request $request)
     {
         $query = SmkiDrpEvaluasi::query()
-            ->withCount(['waktu as total_sistem', 'proses as total_proses', 'tim as total_tim'])
             ->orderBy('tanggal_pengujian', 'desc')
             ->orderBy('id', 'desc');
 
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('tujuan', 'like', "%{$search}%")
-                  ->orWhere('cakupan', 'like', "%{$search}%")
-                  ->orWhere('tipe_pengujian', 'like', "%{$search}%")
-                  ->orWhere('asumsi_bencana', 'like', "%{$search}%")
-                  ->orWhereHas('waktu', fn($i) => $i->where('sistem_ti', 'like', "%{$search}%"))
-                  ->orWhereHas('proses', function ($i) use ($search) {
-                      $i->where('proses', 'like', "%{$search}%")
-                        ->orWhere('pic', 'like', "%{$search}%");
-                  })
-                  ->orWhereHas('tim', fn($i) => $i->where('peran', 'like', "%{$search}%"));
-            });
+            $this->applySearchFilters($query, trim((string) $request->input('search')));
         }
 
         if ($request->filled('tanggal_dari')) {
-            $query->whereDate('tanggal_pengujian', '>=', $request->input('tanggal_dari'));
+            $query->where('tanggal_pengujian', '>=', Carbon::parse($request->input('tanggal_dari'))->startOfDay());
         }
         if ($request->filled('tanggal_sampai')) {
-            $query->whereDate('tanggal_pengujian', '<=', $request->input('tanggal_sampai'));
+            $query->where('tanggal_pengujian', '<=', Carbon::parse($request->input('tanggal_sampai'))->endOfDay());
         }
 
         $perPage = (int) $request->input('per_page', 10);
         if ($perPage === -1) {
             $items = $query->get();
+            $items->loadCount(['waktu as total_sistem', 'proses as total_proses', 'tim as total_tim']);
             $paginated = null;
         } else {
             $paginated = $query->paginate($perPage);
+            $paginated->getCollection()->loadCount(['waktu as total_sistem', 'proses as total_proses', 'tim as total_tim']);
             $items = $paginated->items();
         }
 
         // Statistik mengikuti scope bidang yang sama (BelongsToBidang) dengan daftar.
-        $base = SmkiDrpEvaluasi::query();
-        $ids = (clone $base)->pluck('id');
-
         return response()->json([
             'success' => true,
             'data'    => $items,
             'stats'   => [
-                'total_evaluasi'     => $ids->count(),
-                'evaluasi_bulan_ini' => (clone $base)
-                    ->whereYear('tanggal_pengujian', now()->year)
-                    ->whereMonth('tanggal_pengujian', now()->month)
+                'total_evaluasi'     => SmkiDrpEvaluasi::query()->count(),
+                'evaluasi_bulan_ini' => SmkiDrpEvaluasi::query()
+                    ->whereBetween('tanggal_pengujian', [now()->startOfMonth(), now()->endOfMonth()])
                     ->count(),
-                'total_sistem'       => SmkiDrpEvaluasiWaktu::query()->whereIn('drp_evaluasi_id', $ids)->count(),
+                'total_sistem'       => SmkiDrpEvaluasiWaktu::query()
+                    ->whereIn('drp_evaluasi_id', $this->visibleEvaluasiIds())
+                    ->count(),
                 'total_rekomendasi'  => SmkiDrpEvaluasiProses::query()
-                    ->whereIn('drp_evaluasi_id', $ids)
+                    ->whereIn('drp_evaluasi_id', $this->visibleEvaluasiIds())
                     ->whereNotNull('rekomendasi')
                     ->where('rekomendasi', '!=', '')
                     ->count(),
@@ -91,6 +80,37 @@ class SmkiDrpEvaluasiController extends Controller
                 'total'        => $paginated->total(),
             ] : ['total' => count($items)],
         ]);
+    }
+
+    /**
+     * Pencarian lintas kolom + relasi memakai subquery FK (`whereIn`).
+     */
+    private function applySearchFilters(Builder $query, string $search): void
+    {
+        $like = "%{$search}%";
+
+        $query->where(function (Builder $q) use ($like) {
+            $q->where('tujuan', 'like', $like)
+                ->orWhere('cakupan', 'like', $like)
+                ->orWhere('tipe_pengujian', 'like', $like)
+                ->orWhere('asumsi_bencana', 'like', $like)
+                ->orWhereIn('id', SmkiDrpEvaluasiWaktu::query()
+                    ->select('drp_evaluasi_id')
+                    ->where('sistem_ti', 'like', $like))
+                ->orWhereIn('id', SmkiDrpEvaluasiProses::query()
+                    ->select('drp_evaluasi_id')
+                    ->where(function (Builder $i) use ($like) {
+                        $i->where('proses', 'like', $like)->orWhere('pic', 'like', $like);
+                    }))
+                ->orWhereIn('id', SmkiDrpEvaluasiTim::query()
+                    ->select('drp_evaluasi_id')
+                    ->where('peran', 'like', $like));
+        });
+    }
+
+    private function visibleEvaluasiIds(): Builder
+    {
+        return SmkiDrpEvaluasi::query()->select('id');
     }
 
     private function validatePayload(Request $request): array

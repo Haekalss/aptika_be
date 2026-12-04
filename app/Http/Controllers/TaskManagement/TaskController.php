@@ -192,24 +192,8 @@ class TaskController extends Controller
 
                 if (!empty($validated['assigned_to'])) {
                     $this->createTaskActivity($task, 'Task diassign');
+                    $this->notifyTaskAssignedSafely($task, (int) $validated['assigned_to']);
                 }
-
-                if (!empty($validated['assigned_to'])) {
-                    $recipient = \App\Models\User::find($validated['assigned_to']);
-                    if ($recipient) {
-                        // Notification MUST NOT break task creation/assignment.
-                        try {
-                            $this->notificationService->notifyTaskAssigned($task, $recipient);
-                        } catch (\Throwable $e) {
-                            \Log::error('notifyTaskAssigned failed', [
-                                'task_id' => $task->id,
-                                'recipient_id' => $recipient->id,
-                                'error' => $e->getMessage(),
-                            ]);
-                        }
-                    }
-                }
-
 
                 return $task;
             });
@@ -312,61 +296,8 @@ class TaskController extends Controller
 
                 $task->update($payload);
 
-                if ($originalStatus !== $task->status) {
-                    $this->createTaskActivity($task, 'Status berubah');
-                }
-
-                if ($originalDueDate != $task->due_date) {
-                    $this->createTaskActivity($task, 'Deadline berubah');
-                }
-
-                if ($originalPriority !== $task->priority) {
-                    $this->createTaskActivity($task, 'Priority berubah');
-                }
-
-                if ($originalAssignee != $task->assigned_to) {
-                    $this->createTaskActivity($task, 'Task diassign');
-                }
-
-                if ($originalStatus !== $task->status && $task->assigned_to) {
-                    $recipient = \App\Models\User::find($task->assigned_to);
-                    if ($recipient) {
-                        $this->notificationService->notifyStatusChanged($task, [$recipient]);
-                    }
-                }
-
-                if ($originalAssignee != $task->assigned_to && $task->assigned_to) {
-                    $recipient = \App\Models\User::find($task->assigned_to);
-                    if ($recipient) {
-                        // Notification MUST NOT break assignment updates.
-                        try {
-                            $this->notificationService->notifyTaskAssigned($task, $recipient);
-                        } catch (\Throwable $e) {
-                            \Log::error('notifyTaskAssigned (update) failed', [
-                                'task_id' => $task->id,
-                                'recipient_id' => $recipient->id,
-                                'error' => $e->getMessage(),
-                            ]);
-                        }
-                    }
-                }
-
-                if ($task->assigned_to && $task->board && $task->board->created_by) {
-                    // Notification MUST NOT break task update flow.
-                    try {
-                        $this->notificationService->notifyTaskUpdated(
-                            $task,
-                            Auth::user(),
-                            [$task->assignee()->first(), $task->creator()->first()]->filter()
-                        );
-                    } catch (\Throwable $e) {
-                        \Log::error('notifyTaskUpdated failed', [
-                            'task_id' => $task->id,
-                            'error' => $e->getMessage(),
-                        ]);
-                    }
-                }
-
+                $this->recordTaskUpdateActivities($task, $originalStatus, $originalDueDate, $originalPriority, $originalAssignee);
+                $this->sendTaskUpdateNotifications($task, $originalStatus, $originalAssignee);
             });
 
             return response()->json([
@@ -690,5 +621,66 @@ class TaskController extends Controller
             'user_id' => Auth::id(),
             'activity' => $message,
         ]);
+    }
+
+    private function notifyTaskAssignedSafely(Task $task, int $recipientId, string $context = ''): void
+    {
+        $recipient = \App\Models\User::find($recipientId);
+        if (!$recipient) {
+            return;
+        }
+        try {
+            $this->notificationService->notifyTaskAssigned($task, $recipient);
+        } catch (\Throwable $e) {
+            \Log::error('notifyTaskAssigned' . ($context ? " ({$context})" : '') . ' failed', [
+                'task_id' => $task->id,
+                'recipient_id' => $recipient->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    private function recordTaskUpdateActivities(Task $task, $originalStatus, $originalDueDate, $originalPriority, $originalAssignee): void
+    {
+        if ($originalStatus !== $task->status) {
+            $this->createTaskActivity($task, 'Status berubah');
+        }
+        if ($originalDueDate != $task->due_date) {
+            $this->createTaskActivity($task, 'Deadline berubah');
+        }
+        if ($originalPriority !== $task->priority) {
+            $this->createTaskActivity($task, 'Priority berubah');
+        }
+        if ($originalAssignee != $task->assigned_to) {
+            $this->createTaskActivity($task, 'Task diassign');
+        }
+    }
+
+    private function sendTaskUpdateNotifications(Task $task, $originalStatus, $originalAssignee): void
+    {
+        if ($originalStatus !== $task->status && $task->assigned_to) {
+            $recipient = \App\Models\User::find($task->assigned_to);
+            if ($recipient) {
+                $this->notificationService->notifyStatusChanged($task, [$recipient]);
+            }
+        }
+        if ($originalAssignee != $task->assigned_to && $task->assigned_to) {
+            $this->notifyTaskAssignedSafely($task, (int) $task->assigned_to, 'update');
+        }
+        if (!$task->assigned_to || !$task->board || !$task->board->created_by) {
+            return;
+        }
+        try {
+            $this->notificationService->notifyTaskUpdated(
+                $task,
+                Auth::user(),
+                [$task->assignee()->first(), $task->creator()->first()]->filter()
+            );
+        } catch (\Throwable $e) {
+            \Log::error('notifyTaskUpdated failed', [
+                'task_id' => $task->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 }

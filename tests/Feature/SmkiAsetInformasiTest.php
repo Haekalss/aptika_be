@@ -247,4 +247,33 @@ class SmkiAsetInformasiTest extends TestCase
         $this->assertDatabaseCount('smki_aset_informasi_unit_kerjas', 1);
         $this->assertDatabaseCount('smki_aset_informasi_intangibles', 1);
     }
+
+    /**
+     * Regresi performa: list FR-028 tidak boleh kembali ke pola correlated EXISTS
+     * (orWhereHas/withCount per baris) yang membuat loading lambat.
+     */
+    public function test_index_uses_bounded_query_count(): void
+    {
+        $this->actingAs($this->account(), 'sanctum');
+        $this->postJson('/api/smki/aset-informasi', $this->payload())->assertCreated();
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->getJson('/api/smki/aset-informasi?search=Dokumen%20rahasia')->assertOk();
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $sql = strtolower(collect($queries)->pluck('query')->implode("\n"));
+
+        $this->assertStringNotContainsString(
+            'exists (select',
+            $sql,
+            'Query list FR-028 memakai correlated EXISTS (lambat); gunakan whereIn(subquery).'
+        );
+        $this->assertLessThanOrEqual(
+            15,
+            count($queries),
+            'Query list FR-028 membengkak menjadi '.count($queries).' query.'
+        );
+    }
 }

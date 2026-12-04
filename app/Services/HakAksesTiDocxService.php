@@ -319,24 +319,31 @@ class HakAksesTiDocxService
                 'agen' => [$get('agen_nip'), $get('agen_nama')],
             ];
             foreach ($pairs as $key => [$nip, $nama]) {
-                if ($nip === '' && $nama === '') {
-                    continue;
-                }
-                try {
-                    $path = app(\App\Services\TteResolverService::class)->imagePath($nip, $nama);
-                } catch (\Throwable $e) {
-                    $path = null;
-                }
-                if ($path && is_file($path)) {
-                    $binary = @file_get_contents($path);
-                    if ($binary !== false && $binary !== '') {
-                        $out['tte_' . (int) $idx . '_' . $key . '.png'] = $binary;
-                    }
+                $binary = $this->resolveTteBinary((string) $nip, (string) $nama);
+                if ($binary !== null) {
+                    $out['tte_' . (int) $idx . '_' . $key . '.png'] = $binary;
                 }
             }
         }
 
         return $out;
+    }
+
+    private function resolveTteBinary(string $nip, string $nama): ?string
+    {
+        if ($nip === '' && $nama === '') {
+            return null;
+        }
+        try {
+            $path = app(\App\Services\TteResolverService::class)->imagePath($nip, $nama);
+        } catch (\Throwable $e) {
+            $path = null;
+        }
+        if (!$path || !is_file($path)) {
+            return null;
+        }
+        $binary = @file_get_contents($path);
+        return ($binary !== false && $binary !== '') ? $binary : null;
     }
 
     /**

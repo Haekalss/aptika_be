@@ -123,9 +123,10 @@ class SmkiByodController extends Controller
     {
         $form->perangkat()->delete();
         foreach ($rows as $row) {
+            $nip = !empty($row['nip']) ? trim($row['nip']) : null;
             $form->perangkat()->create([
                 'nama'            => trim($row['nama']),
-                'nip'             => isset($row['nip']) ? trim($row['nip']) : null,
+                'nip'             => $nip,
                 'jenis_perangkat' => $row['jenis_perangkat'],
                 'merek_tipe'      => trim($row['merek_tipe']),
                 'nomor_seri'      => trim($row['nomor_seri']),

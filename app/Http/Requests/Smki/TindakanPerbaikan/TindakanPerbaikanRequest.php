@@ -32,13 +32,16 @@ abstract class TindakanPerbaikanRequest extends FormRequest
 
     public function withValidator(Validator $validator): void
     {
-        $validator->after(function (Validator $validator) {
-            foreach ($this->protectedFields() as $field) {
-                if (array_key_exists($field, $this->all())) {
-                    $validator->errors()->add($field, 'Field ini dikelola oleh sistem atau aksi khusus.');
-                }
+        $validator->after(fn (Validator $v) => $this->validateProtectedFields($v));
+    }
+
+    private function validateProtectedFields(Validator $validator): void
+    {
+        foreach ($this->protectedFields() as $field) {
+            if (array_key_exists($field, $this->all())) {
+                $validator->errors()->add($field, 'Field ini dikelola oleh sistem atau aksi khusus.');
             }
-        });
+        }
     }
 
     protected function activeUserRule(): mixed

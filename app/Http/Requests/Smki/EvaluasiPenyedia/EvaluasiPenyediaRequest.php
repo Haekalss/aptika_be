@@ -44,16 +44,18 @@ abstract class EvaluasiPenyediaRequest extends FormRequest
 
     public function withValidator(Validator $validator): void
     {
-        $validator->after(function (Validator $validator): void {
-            $allowed = $this->allowedFields();
-            foreach (array_keys($this->all()) as $field) {
-                if (!in_array($field, $allowed, true)) {
-                    $validator->errors()->add($field, 'Field ini tidak dapat diubah melalui aksi ini.');
-                }
-            }
-        });
-
+        $validator->after(fn (Validator $v) => $this->validateAllowedFields($v));
         $this->afterValidation($validator);
+    }
+
+    private function validateAllowedFields(Validator $validator): void
+    {
+        $allowed = $this->allowedFields();
+        foreach (array_keys($this->all()) as $field) {
+            if (!in_array($field, $allowed, true)) {
+                $validator->errors()->add($field, 'Field ini tidak dapat diubah melalui aksi ini.');
+            }
+        }
     }
 
     protected function afterValidation(Validator $validator): void
