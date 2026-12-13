@@ -6,6 +6,7 @@ use App\Services\NavBot\Concerns\ScopesNavBotModules;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -53,12 +54,32 @@ class NavBotContextService
         return $query->limit($limit)->get();
     }
 
+    private function safeRecentRecords(array $module, $user, string $label): Collection
+    {
+        try {
+            return $this->recentRecords($module, $user);
+        } catch (\Throwable $e) {
+            Log::warning("[nav-bot] recentRecords gagal untuk modul {$label}: {$e->getMessage()}");
+
+            return collect();
+        }
+    }
+
     public function summaryData($user): array
     {
-        return Cache::remember($this->cacheKeyFor($user), 30, function () use ($user) {
+        // Hanya data agregat yang di-cache per cakupan. Identitas user
+        // dirakit per respons di luar cache agar tidak tertukar antar-user
+        // sebidang (cache key dibagi per bidang/admin).
+        $cached = Cache::remember($this->cacheKeyFor($user), 30, function () use ($user) {
             $counts = [];
             foreach ($this->modules() as $label => $module) {
-                $count = $this->safeCount($module, $user);
+                try {
+                    $count = $this->safeCount($module, $user);
+                } catch (\Throwable $e) {
+                    Log::warning("[nav-bot] safeCount gagal untuk modul {$label}: {$e->getMessage()}");
+
+                    continue;
+                }
                 if ($count !== null) {
                     $counts[$label] = $count;
                 }
@@ -70,56 +91,75 @@ class NavBotContextService
                 + ['table' => 'permohonan_tis', 'select' => ['id', 'no_rfc', 'nama_aplikasi', 'status', 'created_at']];
 
             return [
-                'user' => [
-                    'name' => $user?->name,
-                    'role' => $user?->role,
-                ],
-                'scope_bidang_id' => $this->isAdminAptika($user) ? null : ($user?->bidang_id),
                 'total_per_modul' => $counts,
-                'rekaman_terbaru' => $this->recentRecords($rekamanModule, $user),
-                'rfc_terbaru' => $this->recentRecords($rfcModule, $user),
+                'rekaman_terbaru' => $this->safeRecentRecords($rekamanModule, $user, 'smki_daftar_rekaman'),
+                'rfc_terbaru' => $this->safeRecentRecords($rfcModule, $user, 'perubahan_it_rfc'),
             ];
         });
+
+        return [
+            'user' => [
+                'name' => $user?->name,
+                'role' => $user?->role,
+            ],
+            'scope_bidang_id' => $this->isAdminAptika($user) ? null : ($user?->bidang_id),
+            'total_per_modul' => $cached['total_per_modul'],
+            'rekaman_terbaru' => $cached['rekaman_terbaru'],
+            'rfc_terbaru' => $cached['rfc_terbaru'],
+        ];
     }
 
     /** @return array<string, Collection> hasil per label modul (maks 5 baris/modul) */
     public function searchModules($user, string $q): array
     {
-        $like = '%'.$q.'%';
+        // Escape wildcard LIKE agar %, _ dan \ dari pengguna diperlakukan
+        // harfiah, bukan sebagai pola.
+        $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q);
+        $like = '%'.$escaped.'%';
         $results = [];
 
         foreach ($this->modules() as $label => $module) {
-            $table = $module['table'];
-            if (! Schema::hasTable($table)) {
+            try {
+                $table = $module['table'];
+                if (! Schema::hasTable($table)) {
+                    continue;
+                }
+                $searchColumns = $this->existingColumns($table, $module['search'] ?? []);
+                $select = $this->existingColumns($table, $module['select'] ?? ['id']);
+                if ($searchColumns === [] || $select === []) {
+                    continue;
+                }
+
+                $hasJoin = isset($module['scope_via']);
+                $qualify = fn (string $column) => ($hasJoin && ! str_contains($column, '.'))
+                    ? "{$table}.{$column}"
+                    : $column;
+
+                $rows = $this->scopedQuery($table, $module, $user)
+                    ->select($select)
+                    ->where(function (Builder $query) use ($searchColumns, $like, $qualify) {
+                        foreach ($searchColumns as $index => $column) {
+                            $boolean = $index === 0 ? 'and' : 'or';
+                            $query->whereRaw(
+                                $qualify($column)." LIKE ? ESCAPE '\\'",
+                                [$like],
+                                $boolean
+                            );
+                        }
+                    });
+
+                if (Schema::hasColumn($table, 'id')) {
+                    $rows->orderByDesc("{$table}.id");
+                }
+
+                $found = $rows->limit(5)->get();
+                if ($found->isNotEmpty()) {
+                    $results[$label] = $found;
+                }
+            } catch (\Throwable $e) {
+                Log::warning("[nav-bot] searchModules gagal untuk modul {$label}: {$e->getMessage()}");
+
                 continue;
-            }
-            $searchColumns = $this->existingColumns($table, $module['search'] ?? []);
-            $select = $this->existingColumns($table, $module['select'] ?? ['id']);
-            if ($searchColumns === [] || $select === []) {
-                continue;
-            }
-
-            $hasJoin = isset($module['scope_via']);
-            $qualify = fn (string $column) => ($hasJoin && ! str_contains($column, '.'))
-                ? "{$table}.{$column}"
-                : $column;
-
-            $rows = $this->scopedQuery($table, $module, $user)
-                ->select($select)
-                ->where(function (Builder $query) use ($searchColumns, $like, $qualify) {
-                    foreach ($searchColumns as $index => $column) {
-                        $method = $index === 0 ? 'where' : 'orWhere';
-                        $query->{$method}($qualify($column), 'like', $like);
-                    }
-                });
-
-            if (Schema::hasColumn($table, 'id')) {
-                $rows->orderByDesc("{$table}.id");
-            }
-
-            $found = $rows->limit(5)->get();
-            if ($found->isNotEmpty()) {
-                $results[$label] = $found;
             }
         }
 

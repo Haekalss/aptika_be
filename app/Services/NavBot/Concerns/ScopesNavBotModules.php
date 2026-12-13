@@ -21,9 +21,11 @@ trait ScopesNavBotModules
 
     private function cacheKeyFor($user): string
     {
+        // Suffix _v2: payload cache lama memuat field identitas user;
+        // versi baru hanya menyimpan data agregat per cakupan.
         return $this->isAdminAptika($user)
-            ? 'navbot_summary_admin'
-            : 'navbot_summary_bidang_'.($user?->bidang_id ?? 'null');
+            ? 'navbot_summary_admin_v2'
+            : 'navbot_summary_bidang_v2_'.($user?->bidang_id ?? 'null');
     }
 
     /**
@@ -55,14 +57,18 @@ trait ScopesNavBotModules
         if ($user && ! $this->isAdminAptika($user) && empty($module['global'])) {
             if (isset($module['scope_via'])) {
                 $via = $module['scope_via'];
-                $query->join(
-                    $via['table'],
-                    "{$table}.{$via['foreign_key']}",
-                    '=',
-                    "{$via['table']}.{$via['key']}"
-                );
-                if (Schema::hasColumn($via['table'], 'bidang_id')) {
+                if (Schema::hasTable($via['table']) && Schema::hasColumn($via['table'], 'bidang_id')) {
+                    $query->join(
+                        $via['table'],
+                        "{$table}.{$via['foreign_key']}",
+                        '=',
+                        "{$via['table']}.{$via['key']}"
+                    );
                     $query->where("{$via['table']}.bidang_id", $user->bidang_id);
+                } else {
+                    // Relasi scope tidak valid = konfigurasi rusak; fail-closed,
+                    // jangan join tanpa filter (bocor) atau error SQL (500).
+                    $query->whereRaw('1 = 0');
                 }
             } elseif (Schema::hasColumn($table, 'bidang_id')) {
                 $query->where("{$table}.bidang_id", $user->bidang_id);
