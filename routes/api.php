@@ -194,6 +194,7 @@ Route::get('/storage/{path}', [MagangController::class, 'serveFile'])
 
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
+    Route::get('/nav-bot/me', [\App\Http\Controllers\Api\NavBotContextController::class, 'me']);
     Route::get('/nav-bot/summary', [\App\Http\Controllers\Api\NavBotContextController::class, 'summary']);
     Route::get('/nav-bot/search', [\App\Http\Controllers\Api\NavBotContextController::class, 'search']);
 
