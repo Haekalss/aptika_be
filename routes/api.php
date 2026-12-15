@@ -225,39 +225,43 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         $allServices = \App\Models\Service::all();
         $servicesByParent = $allServices->keyBy('id');
 
-        $services = $allServices->map(
-            function ($service) use (
-                $bidangServicesMap,
-                $servicesByParent
-            ) {
-                $ownStatus = isset($bidangServicesMap[$service->id])
-                    ? (bool) $bidangServicesMap[$service->id]
-                    : true;
-
-                if (
-                    $service->parent_id &&
-                    isset($servicesByParent[$service->parent_id])
+        if ($user->role === 'magang') {
+            $services = collect();
+        } else {
+            $services = $allServices->map(
+                function ($service) use (
+                    $bidangServicesMap,
+                    $servicesByParent
                 ) {
-                    $parentStatus = isset(
-                        $bidangServicesMap[$service->parent_id]
-                    )
-                        ? (bool) $bidangServicesMap[$service->parent_id]
+                    $ownStatus = isset($bidangServicesMap[$service->id])
+                        ? (bool) $bidangServicesMap[$service->id]
                         : true;
 
-                    $isEnabled = $ownStatus && $parentStatus;
-                } else {
-                    $isEnabled = $ownStatus;
-                }
+                    if (
+                        $service->parent_id &&
+                        isset($servicesByParent[$service->parent_id])
+                    ) {
+                        $parentStatus = isset(
+                            $bidangServicesMap[$service->parent_id]
+                        )
+                            ? (bool) $bidangServicesMap[$service->parent_id]
+                            : true;
 
-                return [
-                    'id' => $service->id,
-                    'parent_id' => $service->parent_id,
-                    'code' => $service->code,
-                    'name' => $service->name,
-                    'is_enabled' => $isEnabled,
-                ];
-            }
-        );
+                        $isEnabled = $ownStatus && $parentStatus;
+                    } else {
+                        $isEnabled = $ownStatus;
+                    }
+
+                    return [
+                        'id' => $service->id,
+                        'parent_id' => $service->parent_id,
+                        'code' => $service->code,
+                        'name' => $service->name,
+                        'is_enabled' => $isEnabled,
+                    ];
+                }
+            );
+        }
 
         return response()->json([
             'success' => true,
@@ -1391,6 +1395,17 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
                     [NotificationController::class, 'destroy']
                 );
             });
+        });
+
+
+    // =================================================
+    // PORTAL KHUSUS PESERTA MAGANG
+    // =================================================
+    Route::middleware(['role:magang'])
+        ->prefix('portal-magang')
+        ->group(function () {
+            Route::get('/me', [MagangController::class, 'myProfile']);
+            Route::post('/upload-nda', [MagangController::class, 'uploadMyNda']);
         });
 
 

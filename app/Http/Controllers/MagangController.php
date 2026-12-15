@@ -3,14 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\Magang;
+use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 
 class MagangController extends Controller
 {
-    /**
-     * INDEX
-     */
     private function getCvUrl($cvPath)
     {
         if (!$cvPath) return null;
@@ -22,6 +22,31 @@ class MagangController extends Controller
             $cleanPath = substr($cleanPath, 8);
         }
         return url('api/storage/' . $cleanPath);
+    }
+
+    private function formatMagangItem(Magang $item): array
+    {
+        return [
+            'id' => $item->id,
+            'user_id' => $item->user_id,
+            'nama' => $item->nama,
+            'email' => $item->email ?? $item->user?->email,
+            'nama_kampus' => $item->nama_kampus,
+            'tgl_mulai' => $item->tgl_mulai_magang,
+            'tgl_selesai' => $item->tgl_selesai_magang,
+            'status_magang' => $item->status_magang,
+            'sertifikat' => $item->sertifikat,
+            'cv_magang' => $this->getCvUrl($item->cv_magang),
+            'nda_file' => $this->getCvUrl($item->nda_file),
+            'keterangan' => $item->keterangan,
+            'bidang_id' => $item->bidang_id,
+            'created_at' => $item->created_at,
+            'bidang' => $item->bidang ? [
+                'id' => $item->bidang->id,
+                'code' => $item->bidang->code,
+                'name' => $item->bidang->name,
+            ] : null,
+        ];
     }
 
     /**
@@ -53,48 +78,37 @@ class MagangController extends Controller
 
     public function index()
     {
-        $data = Magang::with('bidang')->latest()->get()->map(function ($item) {
-
-            return [
-                'id' => $item->id,
-                'nama' => $item->nama,
-                'nama_kampus' => $item->nama_kampus,
-                'tgl_mulai' => $item->tgl_mulai_magang,
-                'tgl_selesai' => $item->tgl_selesai_magang,
-                'status_magang' => $item->status_magang,
-                'sertifikat' => $item->sertifikat,
-                'cv_magang' => $this->getCvUrl($item->cv_magang),
-                'nda_file' => $this->getCvUrl($item->nda_file),
-                'keterangan' => $item->keterangan,
-                'bidang_id' => $item->bidang_id,
-                'bidang' => $item->bidang ? [
-                    'id' => $item->bidang->id,
-                    'code' => $item->bidang->code,
-                    'name' => $item->bidang->name,
-                ] : null,
-            ];
-        });
+        $data = Magang::with(['bidang', 'user'])
+            ->latest()
+            ->get()
+            ->map(fn (Magang $item) => $this->formatMagangItem($item));
 
         return response()->json([
             'success' => true,
-            'data' => $data
+            'data' => $data,
         ]);
     }
 
     /**
      * STORE
+     * - Public registration (guest): automatically creates User (role = 'magang') linked via user_id.
+     * - Staff/Admin manual entry: creates Magang directly (and linked User if email/password supplied).
      */
     public function store(Request $request)
     {
-        // Jika user login dan bidang_id tidak dikirim, otomatis isi dengan bidang_id user
-        if (auth()->check() && !$request->filled('bidang_id') && auth()->user()->bidang_id) {
-            $request->merge(['bidang_id' => auth()->user()->bidang_id]);
+        $actor = $request->user('sanctum');
+
+        if ($actor && !$request->filled('bidang_id') && $actor->bidang_id) {
+            $request->merge(['bidang_id' => $actor->bidang_id]);
         }
 
-        $validated = $request->validate([
+        $requireAccount = !$actor;
+        $wantsAccount = $requireAccount || $request->filled('email') || $request->filled('password');
+
+        $rules = [
             'nama' => 'required|string|max:255',
             'nama_kampus' => 'required|string|max:255',
-            'bidang_id' => auth()->check() ? 'nullable|exists:bidangs,id' : 'required|exists:bidangs,id',
+            'bidang_id' => $actor ? 'nullable|exists:bidangs,id' : 'required|exists:bidangs,id',
 
             'tgl_mulai_magang' => 'required|date',
             'tgl_selesai_magang' => 'required|date',
@@ -103,36 +117,160 @@ class MagangController extends Controller
             'nda_file' => 'nullable|file|mimes:pdf|max:10240',
 
             'sertifikat' => 'nullable|in:Sudah menerima,Belum menerima',
+            'keterangan' => 'nullable|string',
+        ];
 
-            'keterangan' => 'nullable|string'
-        ]);
-
-        if (empty($validated['bidang_id']) && auth()->check() && auth()->user()->bidang_id) {
-            $validated['bidang_id'] = auth()->user()->bidang_id;
+        if ($wantsAccount) {
+            $rules['email'] = 'required|string|email|max:255|unique:users,email';
+            $rules['password'] = 'required|string|min:8';
         }
 
+        $validated = $request->validate($rules, [
+            'email.unique' => 'Email sudah terdaftar. Silakan masuk menggunakan akun yang sudah ada atau gunakan email lain.',
+            'password.min' => 'Kata sandi minimal 8 karakter.',
+        ]);
+
+        if (empty($validated['bidang_id']) && $actor && $actor->bidang_id) {
+            $validated['bidang_id'] = $actor->bidang_id;
+        }
+
+        $cvPath = null;
+        $ndaPath = null;
+
         if ($request->hasFile('cv_magang')) {
-            $validated['cv_magang'] = $request
-                ->file('cv_magang')
-                ->store('cv-magang', 'public');
+            $cvPath = $request->file('cv_magang')->store('cv-magang', 'public');
+            $validated['cv_magang'] = $cvPath;
         }
 
         if ($request->hasFile('nda_file')) {
-            $validated['nda_file'] = $request
-                ->file('nda_file')
-                ->store('nda-file', 'public');
+            $ndaPath = $request->file('nda_file')->store('nda-file', 'public');
+            $validated['nda_file'] = $ndaPath;
         }
 
         $validated['sertifikat'] = $validated['sertifikat'] ?? 'Belum menerima';
 
-        $magang = Magang::create($validated);
-        $magang->load('bidang');
+        try {
+            [$magang, $createdUser] = DB::transaction(function () use ($validated, $wantsAccount) {
+                $user = null;
+
+                if ($wantsAccount) {
+                    $user = User::create([
+                        'name' => $validated['nama'],
+                        'email' => strtolower(trim($validated['email'])),
+                        'password' => Hash::make($validated['password']),
+                        'role' => 'magang',
+                        'bidang_id' => $validated['bidang_id'],
+                        'position' => 'Peserta Magang',
+                        'is_active' => 1,
+                    ]);
+                }
+
+                $magangData = [
+                    'user_id' => $user?->id,
+                    'nama' => $validated['nama'],
+                    'email' => $user ? $user->email : ($validated['email'] ?? null),
+                    'nama_kampus' => $validated['nama_kampus'],
+                    'bidang_id' => $validated['bidang_id'],
+                    'tgl_mulai_magang' => $validated['tgl_mulai_magang'],
+                    'tgl_selesai_magang' => $validated['tgl_selesai_magang'],
+                    'cv_magang' => $validated['cv_magang'],
+                    'nda_file' => $validated['nda_file'] ?? null,
+                    'sertifikat' => $validated['sertifikat'],
+                    'keterangan' => $validated['keterangan'] ?? null,
+                ];
+
+                $record = Magang::create($magangData);
+                $record->load(['bidang', 'user']);
+
+                return [$record, $user];
+            });
+        } catch (\Throwable $e) {
+            if ($cvPath && Storage::disk('public')->exists($cvPath)) {
+                Storage::disk('public')->delete($cvPath);
+            }
+            if ($ndaPath && Storage::disk('public')->exists($ndaPath)) {
+                Storage::disk('public')->delete($ndaPath);
+            }
+            throw $e;
+        }
 
         return response()->json([
             'success' => true,
-            'message' => 'Data pendaftaran magang berhasil dikirim.',
-            'data' => $magang
+            'message' => $createdUser
+                ? 'Pendaftaran berhasil dan akun peserta magang telah dibuat.'
+                : 'Data pendaftaran magang berhasil dikirim.',
+            'data' => $this->formatMagangItem($magang),
+            'account' => $createdUser ? [
+                'id' => $createdUser->id,
+                'name' => $createdUser->name,
+                'email' => $createdUser->email,
+                'role' => $createdUser->role,
+            ] : null,
         ], 201);
+    }
+
+    /**
+     * PORTAL ANAK MAGANG: Ambil profil & data magang milik akun yang sedang login.
+     */
+    public function myProfile(Request $request)
+    {
+        $user = $request->user();
+
+        $magang = Magang::with(['bidang', 'user'])
+            ->where('user_id', $user->id)
+            ->orWhere('email', $user->email)
+            ->latest()
+            ->first();
+
+        if (!$magang) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data pendaftaran magang untuk akun ini tidak ditemukan.',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->formatMagangItem($magang),
+        ]);
+    }
+
+    /**
+     * PORTAL ANAK MAGANG: Upload PDF NDA bertanda tangan milik akun yang sedang login.
+     */
+    public function uploadMyNda(Request $request)
+    {
+        $user = $request->user();
+
+        $magang = Magang::where('user_id', $user->id)
+            ->orWhere('email', $user->email)
+            ->latest()
+            ->first();
+
+        if (!$magang) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data pendaftaran magang untuk akun ini tidak ditemukan.',
+            ], 404);
+        }
+
+        $request->validate([
+            'nda_file' => 'required|file|mimes:pdf|max:10240',
+        ]);
+
+        if ($magang->nda_file && Storage::disk('public')->exists($magang->nda_file)) {
+            Storage::disk('public')->delete($magang->nda_file);
+        }
+
+        $path = $request->file('nda_file')->store('nda-file', 'public');
+        $magang->update(['nda_file' => $path]);
+        $magang->load(['bidang', 'user']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Dokumen NDA bertanda tangan berhasil diunggah.',
+            'data' => $this->formatMagangItem($magang),
+        ]);
     }
 
     /**
@@ -140,15 +278,11 @@ class MagangController extends Controller
      */
     public function show($id)
     {
-        $magang = Magang::with('bidang')->findOrFail($id);
+        $magang = Magang::with(['bidang', 'user'])->findOrFail($id);
 
         return response()->json([
             'success' => true,
-            'data' => [
-                ...$magang->toArray(),
-                'cv_magang' => $this->getCvUrl($magang->cv_magang),
-                'nda_file' => $this->getCvUrl($magang->nda_file)
-            ]
+            'data' => $this->formatMagangItem($magang),
         ]);
     }
 
@@ -171,12 +305,10 @@ class MagangController extends Controller
             'nda_file' => 'nullable|file|mimes:pdf|max:10240',
 
             'sertifikat' => 'required|in:Sudah menerima,Belum menerima',
-
-            'keterangan' => 'nullable|string'
+            'keterangan' => 'nullable|string',
         ]);
 
         if ($request->hasFile('cv_magang')) {
-
             if ($magang->cv_magang && Storage::disk('public')->exists($magang->cv_magang)) {
                 Storage::disk('public')->delete($magang->cv_magang);
             }
@@ -187,7 +319,6 @@ class MagangController extends Controller
         }
 
         if ($request->hasFile('nda_file')) {
-
             if ($magang->nda_file && Storage::disk('public')->exists($magang->nda_file)) {
                 Storage::disk('public')->delete($magang->nda_file);
             }
@@ -198,11 +329,12 @@ class MagangController extends Controller
         }
 
         $magang->update($validated);
+        $magang->load(['bidang', 'user']);
 
         return response()->json([
             'success' => true,
             'message' => 'Data berhasil diupdate.',
-            'data' => $magang
+            'data' => $this->formatMagangItem($magang),
         ]);
     }
 

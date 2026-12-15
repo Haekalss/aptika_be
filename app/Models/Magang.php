@@ -9,7 +9,9 @@ class Magang extends Model
 {
     use BelongsToBidang;
     protected $fillable = [
+        'user_id',
         'nama',
+        'email',
         'nama_kampus',
         'tgl_mulai_magang',
         'tgl_selesai_magang',
@@ -19,6 +21,11 @@ class Magang extends Model
         'keterangan',
         'bidang_id',
     ];
+
+    public function user()
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
 
     protected $casts = [
         'tgl_mulai_magang' => 'date',
