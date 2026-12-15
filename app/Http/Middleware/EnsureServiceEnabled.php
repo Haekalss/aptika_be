@@ -25,6 +25,14 @@ class EnsureServiceEnabled
     {
         $user = $request->user();
 
+        if ($user && $user->role === 'magang') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses layanan internal pegawai tidak tersedia untuk akun peserta magang.',
+                'error_code' => 'INTERN_PORTAL_ONLY',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
         if (!$user || !$user->bidang_id) {
             return response()->json([
                 'success' => false,

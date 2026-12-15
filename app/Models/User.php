@@ -152,6 +152,22 @@ class User extends Authenticatable
     }
 
     /**
+     * Relasi ke data peserta magang (jika akun berperan sebagai peserta magang).
+     */
+    public function magang()
+    {
+        return $this->hasOne(Magang::class, 'user_id');
+    }
+
+    /**
+     * Cek apakah akun adalah peserta magang.
+     */
+    public function isMagang(): bool
+    {
+        return $this->role === 'magang';
+    }
+
+    /**
      * Cek apakah user adalah Admin Aptika (satu-satunya role yang bisa mengakses Admin Panel).
      */
     public function isAdminAptika(): bool
