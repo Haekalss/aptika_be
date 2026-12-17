@@ -56,20 +56,30 @@ class UserController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
-        $admin = $request->user();
+        $admin        = $request->user();
+        $isSuperAdmin = $admin->isAdminAptika();
 
         $validated = $request->validate([
             'name'      => 'required|string|max:255',
             'email'     => 'required|string|email|max:255|unique:users',
             'password'  => 'required|string|min:8',
             'role'      => ['required', 'string', Rule::in(['admin', 'user', 'magang'])],
-            'bidang_id' => 'required|exists:bidangs,id',
+            'bidang_id' => $isSuperAdmin ? 'required|exists:bidangs,id' : 'nullable|exists:bidangs,id',
             'is_active' => 'required|integer|in:0,1',
             'position'  => 'nullable|string|max:255',
             'phone'     => 'nullable|string|max:50',
             'jabatan'   => 'nullable|string|max:255',
             'no_telp'   => 'nullable|string|max:50',
         ]);
+
+        if (!$isSuperAdmin) {
+            if ($validated['role'] === 'admin') {
+                return response()->json([
+                    'message' => 'Hanya Super Admin yang dapat membuat akun Administrator.',
+                ], 403);
+            }
+            $validated['bidang_id'] = $admin->bidang_id;
+        }
 
         if (!empty($validated['jabatan']) && empty($validated['position'])) {
             $validated['position'] = $validated['jabatan'];
@@ -101,9 +111,17 @@ class UserController extends Controller
     /**
      * Display the specified user.
      */
-    public function show($id): JsonResponse
+    public function show(Request $request, $id): JsonResponse
     {
-        $user = User::with('bidang')->findOrFail($id);
+        $admin = $request->user();
+        $user  = User::with('bidang')->findOrFail($id);
+
+        if (!$admin->isAdminAptika() && (int) $user->bidang_id !== (int) $admin->bidang_id) {
+            return response()->json([
+                'message' => 'Anda hanya dapat melihat pengguna di bidang Anda sendiri.',
+            ], 403);
+        }
+
         return response()->json($user);
     }
 
@@ -112,8 +130,15 @@ class UserController extends Controller
      */
     public function update(Request $request, $id): JsonResponse
     {
-        $admin = $request->user();
-        $user  = User::with('bidang')->findOrFail($id);
+        $admin        = $request->user();
+        $isSuperAdmin = $admin->isAdminAptika();
+        $user         = User::with('bidang')->findOrFail($id);
+
+        if (!$isSuperAdmin && (int) $user->bidang_id !== (int) $admin->bidang_id) {
+            return response()->json([
+                'message' => 'Anda hanya dapat mengelola pengguna di bidang Anda sendiri.',
+            ], 403);
+        }
 
         $oldValues = $user->only(['name', 'email', 'role', 'bidang_id', 'is_active', 'position', 'phone']);
 
@@ -129,6 +154,15 @@ class UserController extends Controller
             'jabatan'   => 'nullable|string|max:255',
             'no_telp'   => 'nullable|string|max:50',
         ]);
+
+        if (!$isSuperAdmin) {
+            if ($validated['role'] === 'admin' && $user->role !== 'admin') {
+                return response()->json([
+                    'message' => 'Hanya Super Admin yang dapat menetapkan role Administrator.',
+                ], 403);
+            }
+            $validated['bidang_id'] = $admin->bidang_id;
+        }
 
         if (!empty($validated['jabatan']) && empty($validated['position'])) {
             $validated['position'] = $validated['jabatan'];
@@ -175,6 +209,18 @@ class UserController extends Controller
     {
         $admin = $request->user();
         $user  = User::with('bidang')->findOrFail($id);
+
+        if (!$admin->isAdminAptika() && (int) $user->bidang_id !== (int) $admin->bidang_id) {
+            return response()->json([
+                'message' => 'Anda hanya dapat menghapus pengguna di bidang Anda sendiri.',
+            ], 403);
+        }
+
+        if (!$admin->isAdminAptika() && $user->role === 'admin') {
+            return response()->json([
+                'message' => 'Hanya Super Admin yang dapat menghapus akun Administrator.',
+            ], 403);
+        }
 
         if ($user->id === $admin->id) {
             return response()->json([
