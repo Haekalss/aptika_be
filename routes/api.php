@@ -69,6 +69,7 @@ use App\Http\Controllers\Api\AsetSistemInformasiController;
 // Dinonaktifkan karena registrasi publik tidak diperbolehkan.
 Route::post('/login', [AuthenticatedSessionController::class, 'store']);
 Route::post('/forgot-password', [\App\Http\Controllers\Auth\PasswordResetOtpController::class, 'sendOtp'])->middleware('throttle:5,1');
+Route::post('/verify-reset-otp', [\App\Http\Controllers\Auth\PasswordResetOtpController::class, 'verifyOtp'])->middleware('throttle:10,1');
 Route::post('/reset-password', [\App\Http\Controllers\Auth\PasswordResetOtpController::class, 'resetPassword'])->middleware('throttle:5,1');
 
 // Form Perubahan IT (permohonan TI)
