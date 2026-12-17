@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Models\Magang;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -26,6 +27,20 @@ class AuthenticatedSessionController extends Controller
         $request->authenticate();
 
         $user = $request->user();
+
+        if ($user->role === 'magang') {
+            $hasMagangRecord = Magang::where('user_id', $user->id)
+                ->orWhere('email', $user->email)
+                ->exists();
+
+            if (!$hasMagangRecord) {
+                Auth::guard('web')->logout();
+                return response()->json([
+                    'message' => 'Data pendaftaran magang untuk akun ini sudah tidak aktif atau telah dihapus.',
+                ], 403);
+            }
+        }
+
         $token = $user->createToken('auth_token')->plainTextToken;
 
         return response()->json([

@@ -130,6 +130,24 @@ class MagangController extends Controller
         ];
 
         if ($wantsAccount) {
+            // Bersihkan akun yatim (orphan) ber-role 'magang' yang data magangnya sudah terhapus agar email bisa dipakai daftar ulang
+            if ($request->filled('email')) {
+                $normalizedEmail = strtolower(trim((string) $request->input('email')));
+                $existingOrphan = User::where('email', $normalizedEmail)
+                    ->where('role', 'magang')
+                    ->first();
+
+                if ($existingOrphan) {
+                    $stillHasMagang = Magang::where('user_id', $existingOrphan->id)
+                        ->orWhere('email', $existingOrphan->email)
+                        ->exists();
+                    if (!$stillHasMagang) {
+                        $existingOrphan->tokens()->delete();
+                        $existingOrphan->delete();
+                    }
+                }
+            }
+
             $rules['email'] = 'required|string|email|max:255|unique:users,email';
             $rules['password'] = 'nullable|string|min:8';
         }
@@ -680,11 +698,36 @@ class MagangController extends Controller
             }
         }
 
+        $linkedUserId = $magang->user_id;
+        $linkedEmail = $magang->email;
+
         $magang->delete();
+
+        // Hapus juga akun portal magang terkait agar tidak tersisa akun yatim yang masih bisa login
+        $portalUser = null;
+        if ($linkedUserId) {
+            $portalUser = User::where('id', $linkedUserId)
+                ->where('role', 'magang')
+                ->first();
+        } elseif ($linkedEmail) {
+            $portalUser = User::where('email', $linkedEmail)
+                ->where('role', 'magang')
+                ->first();
+        }
+
+        if ($portalUser) {
+            $hasOtherMagang = Magang::where('user_id', $portalUser->id)
+                ->orWhere('email', $portalUser->email)
+                ->exists();
+            if (!$hasOtherMagang) {
+                $portalUser->tokens()->delete();
+                $portalUser->delete();
+            }
+        }
 
         return response()->json([
             'success' => true,
-            'message' => 'Data berhasil dihapus.'
+            'message' => 'Data magang dan akun portal terkait berhasil dihapus.'
         ]);
     }
 }
