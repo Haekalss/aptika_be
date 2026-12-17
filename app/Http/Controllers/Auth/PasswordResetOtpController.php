@@ -96,7 +96,57 @@ class PasswordResetOtpController extends Controller
     }
 
     /**
-     * Step 2: Verify the 6-digit OTP and set a new password.
+     * Step 2: Verify that the 6-digit OTP matches and has not expired before showing the new password form.
+     */
+    public function verifyOtp(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'email' => 'required|string|email|max:255',
+            'otp' => 'required|string|size:6',
+        ], [
+            'email.required' => 'Alamat email wajib diisi.',
+            'otp.required' => 'Kode verifikasi 6 digit wajib diisi.',
+            'otp.size' => 'Kode verifikasi harus terdiri dari 6 digit.',
+        ]);
+
+        $email = strtolower(trim($validated['email']));
+        $otp = trim($validated['otp']);
+
+        $record = DB::table('password_reset_tokens')
+            ->where('email', $email)
+            ->first();
+
+        if (!$record) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Kode verifikasi tidak ditemukan atau sudah digunakan. Silakan minta kode baru.',
+            ], 422);
+        }
+
+        $createdAt = Carbon::parse($record->created_at);
+        if ($createdAt->addMinutes(self::OTP_EXPIRES_MINUTES)->isPast()) {
+            DB::table('password_reset_tokens')->where('email', $email)->delete();
+            return response()->json([
+                'success' => false,
+                'message' => 'Kode verifikasi sudah kedaluwarsa. Silakan minta kode baru.',
+            ], 422);
+        }
+
+        if (!Hash::check($otp, $record->token)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Kode verifikasi salah. Periksa kembali kode 6 digit di email Anda.',
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Kode verifikasi valid. Silakan buat kata sandi baru Anda.',
+        ]);
+    }
+
+    /**
+     * Step 3: Verify the 6-digit OTP and set a new password.
      */
     public function resetPassword(Request $request): JsonResponse
     {
