@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Magang;
 use App\Models\User;
+use App\Services\MagangCredentialMailer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -38,6 +39,13 @@ class MagangController extends Controller
             'sertifikat' => $item->sertifikat,
             'cv_magang' => $this->getCvUrl($item->cv_magang),
             'nda_file' => $this->getCvUrl($item->nda_file),
+            'dpmpt_file' => $this->getCvUrl($item->dpmpt_file),
+            'penilaian_kampus_file' => $this->getCvUrl($item->penilaian_kampus_file),
+            'penilaian_hasil_file' => $this->getCvUrl($item->penilaian_hasil_file),
+            'nilai_akhir' => $item->nilai_akhir !== null ? (float) $item->nilai_akhir : null,
+            'catatan_penilaian' => $item->catatan_penilaian,
+            'dinilai_oleh' => $item->dinilai_oleh,
+            'dinilai_at' => $item->dinilai_at,
             'keterangan' => $item->keterangan,
             'bidang_id' => $item->bidang_id,
             'created_at' => $item->created_at,
@@ -115,6 +123,7 @@ class MagangController extends Controller
 
             'cv_magang' => 'required|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:5120',
             'nda_file' => 'nullable|file|mimes:pdf|max:10240',
+            'dpmpt_file' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
 
             'sertifikat' => 'nullable|in:Sudah menerima,Belum menerima',
             'keterangan' => 'nullable|string',
@@ -122,7 +131,7 @@ class MagangController extends Controller
 
         if ($wantsAccount) {
             $rules['email'] = 'required|string|email|max:255|unique:users,email';
-            $rules['password'] = 'required|string|min:8';
+            $rules['password'] = 'nullable|string|min:8';
         }
 
         $validated = $request->validate($rules, [
@@ -136,6 +145,7 @@ class MagangController extends Controller
 
         $cvPath = null;
         $ndaPath = null;
+        $dpmptPath = null;
 
         if ($request->hasFile('cv_magang')) {
             $cvPath = $request->file('cv_magang')->store('cv-magang', 'public');
@@ -147,17 +157,29 @@ class MagangController extends Controller
             $validated['nda_file'] = $ndaPath;
         }
 
+        if ($request->hasFile('dpmpt_file')) {
+            $dpmptPath = $request->file('dpmpt_file')->store('dpmpt-file', 'public');
+            $validated['dpmpt_file'] = $dpmptPath;
+        }
+
         $validated['sertifikat'] = $validated['sertifikat'] ?? 'Belum menerima';
 
+        $plainPassword = null;
+        if ($wantsAccount) {
+            $plainPassword = !empty($validated['password'])
+                ? (string) $validated['password']
+                : MagangCredentialMailer::generateTemporaryPassword(10);
+        }
+
         try {
-            [$magang, $createdUser] = DB::transaction(function () use ($validated, $wantsAccount) {
+            [$magang, $createdUser] = DB::transaction(function () use ($validated, $wantsAccount, $plainPassword) {
                 $user = null;
 
                 if ($wantsAccount) {
                     $user = User::create([
                         'name' => $validated['nama'],
                         'email' => strtolower(trim($validated['email'])),
-                        'password' => Hash::make($validated['password']),
+                        'password' => Hash::make($plainPassword),
                         'role' => 'magang',
                         'bidang_id' => $validated['bidang_id'],
                         'position' => 'Peserta Magang',
@@ -175,6 +197,7 @@ class MagangController extends Controller
                     'tgl_selesai_magang' => $validated['tgl_selesai_magang'],
                     'cv_magang' => $validated['cv_magang'],
                     'nda_file' => $validated['nda_file'] ?? null,
+                    'dpmpt_file' => $validated['dpmpt_file'] ?? null,
                     'sertifikat' => $validated['sertifikat'],
                     'keterangan' => $validated['keterangan'] ?? null,
                 ];
@@ -191,14 +214,33 @@ class MagangController extends Controller
             if ($ndaPath && Storage::disk('public')->exists($ndaPath)) {
                 Storage::disk('public')->delete($ndaPath);
             }
+            if ($dpmptPath && Storage::disk('public')->exists($dpmptPath)) {
+                Storage::disk('public')->delete($dpmptPath);
+            }
             throw $e;
         }
 
+        $mailResult = null;
+        if ($createdUser && $plainPassword !== null) {
+            $mailResult = (new MagangCredentialMailer())->sendCredentials(
+                $magang,
+                $createdUser->email,
+                $plainPassword
+            );
+        }
+
+        $emailSent = $mailResult ? (bool) $mailResult['sent'] : false;
+        $message = $createdUser
+            ? ($emailSent
+                ? 'Pendaftaran berhasil. Kata sandi login Portal Magang telah dikirim ke email Anda.'
+                : 'Pendaftaran berhasil dan akun dibuat, namun pengiriman email kredensial belum berhasil. Hubungi Administrator APTIKA bila email tidak masuk.')
+            : 'Data pendaftaran magang berhasil dikirim.';
+
         return response()->json([
             'success' => true,
-            'message' => $createdUser
-                ? 'Pendaftaran berhasil dan akun peserta magang telah dibuat.'
-                : 'Data pendaftaran magang berhasil dikirim.',
+            'message' => $message,
+            'email_sent' => $emailSent,
+            'email_warning' => $mailResult && !$emailSent ? $mailResult['error'] : null,
             'data' => $this->formatMagangItem($magang),
             'account' => $createdUser ? [
                 'id' => $createdUser->id,
@@ -274,6 +316,88 @@ class MagangController extends Controller
     }
 
     /**
+     * PORTAL ANAK MAGANG: Upload file DPMPT (PDF/JPG/PNG, maks 10MB) milik akun yang sedang login.
+     */
+    public function uploadMyDpmpt(Request $request)
+    {
+        $user = $request->user();
+
+        $magang = Magang::where('user_id', $user->id)
+            ->orWhere('email', $user->email)
+            ->latest()
+            ->first();
+
+        if (!$magang) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data pendaftaran magang untuk akun ini tidak ditemukan.',
+            ], 404);
+        }
+
+        $request->validate([
+            'dpmpt_file' => 'required|file|mimes:pdf,jpg,jpeg,png|max:10240',
+        ], [
+            'dpmpt_file.mimes' => 'File DPMPT harus berformat PDF, JPG, atau PNG.',
+            'dpmpt_file.max' => 'Ukuran file DPMPT tidak boleh melebihi 10MB.',
+        ]);
+
+        if ($magang->dpmpt_file && Storage::disk('public')->exists($magang->dpmpt_file)) {
+            Storage::disk('public')->delete($magang->dpmpt_file);
+        }
+
+        $path = $request->file('dpmpt_file')->store('dpmpt-file', 'public');
+        $magang->update(['dpmpt_file' => $path]);
+        $magang->load(['bidang', 'user']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Dokumen DPMPT berhasil diunggah.',
+            'data' => $this->formatMagangItem($magang),
+        ]);
+    }
+
+    /**
+     * PORTAL ANAK MAGANG: Upload file form penilaian dari kampus (format bebas PDF/Word/Excel/Gambar, maks 10MB).
+     */
+    public function uploadMyPenilaianKampus(Request $request)
+    {
+        $user = $request->user();
+
+        $magang = Magang::where('user_id', $user->id)
+            ->orWhere('email', $user->email)
+            ->latest()
+            ->first();
+
+        if (!$magang) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data pendaftaran magang untuk akun ini tidak ditemukan.',
+            ], 404);
+        }
+
+        $request->validate([
+            'penilaian_kampus_file' => 'required|file|mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png|max:10240',
+        ], [
+            'penilaian_kampus_file.mimes' => 'File penilaian kampus harus berformat PDF, DOC/DOCX, XLS/XLSX, JPG, atau PNG.',
+            'penilaian_kampus_file.max' => 'Ukuran file penilaian kampus tidak boleh melebihi 10MB.',
+        ]);
+
+        if ($magang->penilaian_kampus_file && Storage::disk('public')->exists($magang->penilaian_kampus_file)) {
+            Storage::disk('public')->delete($magang->penilaian_kampus_file);
+        }
+
+        $path = $request->file('penilaian_kampus_file')->store('penilaian-kampus', 'public');
+        $magang->update(['penilaian_kampus_file' => $path]);
+        $magang->load(['bidang', 'user']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'File form penilaian dari kampus berhasil diunggah. Menunggu penilaian mentor.',
+            'data' => $this->formatMagangItem($magang),
+        ]);
+    }
+
+    /**
      * SHOW
      */
     public function show($id)
@@ -303,6 +427,7 @@ class MagangController extends Controller
 
             'cv_magang' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:5120',
             'nda_file' => 'nullable|file|mimes:pdf|max:10240',
+            'dpmpt_file' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
 
             'sertifikat' => 'required|in:Sudah menerima,Belum menerima',
             'keterangan' => 'nullable|string',
@@ -326,6 +451,16 @@ class MagangController extends Controller
             $validated['nda_file'] = $request
                 ->file('nda_file')
                 ->store('nda-file', 'public');
+        }
+
+        if ($request->hasFile('dpmpt_file')) {
+            if ($magang->dpmpt_file && Storage::disk('public')->exists($magang->dpmpt_file)) {
+                Storage::disk('public')->delete($magang->dpmpt_file);
+            }
+
+            $validated['dpmpt_file'] = $request
+                ->file('dpmpt_file')
+                ->store('dpmpt-file', 'public');
         }
 
         $magang->update($validated);
@@ -366,18 +501,111 @@ class MagangController extends Controller
     }
 
     /**
+     * UPLOAD DPMPT (Staff/Admin)
+     */
+    public function uploadDpmpt(Request $request, $id)
+    {
+        $magang = Magang::findOrFail($id);
+
+        $request->validate([
+            'dpmpt_file' => 'required|file|mimes:pdf,jpg,jpeg,png|max:10240',
+        ], [
+            'dpmpt_file.mimes' => 'File DPMPT harus berformat PDF, JPG, atau PNG.',
+            'dpmpt_file.max' => 'Ukuran file DPMPT tidak boleh melebihi 10MB.',
+        ]);
+
+        if ($magang->dpmpt_file && Storage::disk('public')->exists($magang->dpmpt_file)) {
+            Storage::disk('public')->delete($magang->dpmpt_file);
+        }
+
+        $path = $request->file('dpmpt_file')->store('dpmpt-file', 'public');
+        $magang->update(['dpmpt_file' => $path]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'File DPMPT berhasil diupload.',
+            'data' => [
+                'dpmpt_file' => $this->getCvUrl($path),
+            ],
+        ]);
+    }
+
+    /**
+     * SUBMIT PENILAIAN MAGANG (Mentor / Staf / Admin)
+     * Mentor mengisi nilai akhir, catatan evaluasi, dan/atau mengunggah kembali file penilaian kampus yang sudah diisi nilai.
+     */
+    public function submitPenilaian(Request $request, $id)
+    {
+        $magang = Magang::findOrFail($id);
+
+        $validated = $request->validate([
+            'nilai_akhir' => 'nullable|numeric|min:0|max:100',
+            'catatan_penilaian' => 'nullable|string|max:2000',
+            'penilaian_hasil_file' => 'nullable|file|mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png|max:10240',
+        ], [
+            'nilai_akhir.numeric' => 'Nilai akhir harus berupa angka.',
+            'nilai_akhir.min' => 'Nilai akhir minimal 0.',
+            'nilai_akhir.max' => 'Nilai akhir maksimal 100.',
+            'penilaian_hasil_file.mimes' => 'File hasil penilaian harus berformat PDF, DOC/DOCX, XLS/XLSX, JPG, atau PNG.',
+            'penilaian_hasil_file.max' => 'Ukuran file hasil penilaian tidak boleh melebihi 10MB.',
+        ]);
+
+        $hasNilai = array_key_exists('nilai_akhir', $validated) && $validated['nilai_akhir'] !== null && $validated['nilai_akhir'] !== '';
+        $hasFile = $request->hasFile('penilaian_hasil_file');
+
+        if (!$hasNilai && !$hasFile && !$magang->penilaian_hasil_file && $magang->nilai_akhir === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Masukkan nilai akhir atau unggah file penilaian yang sudah diisi minimal salah satu.',
+            ], 422);
+        }
+
+        $updateData = [
+            'catatan_penilaian' => $validated['catatan_penilaian'] ?? $magang->catatan_penilaian,
+            'dinilai_oleh' => $request->user()?->name ?? 'Mentor Diskominfo Jabar',
+            'dinilai_at' => now(),
+        ];
+
+        if ($hasNilai) {
+            $updateData['nilai_akhir'] = round((float) $validated['nilai_akhir'], 2);
+        }
+
+        if ($hasFile) {
+            if ($magang->penilaian_hasil_file && Storage::disk('public')->exists($magang->penilaian_hasil_file)) {
+                Storage::disk('public')->delete($magang->penilaian_hasil_file);
+            }
+            $updateData['penilaian_hasil_file'] = $request
+                ->file('penilaian_hasil_file')
+                ->store('penilaian-hasil', 'public');
+        }
+
+        $magang->update($updateData);
+        $magang->load(['bidang', 'user']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Penilaian magang berhasil disimpan dan dapat diunduh oleh peserta.',
+            'data' => $this->formatMagangItem($magang),
+        ]);
+    }
+
+    /**
      * DELETE
      */
     public function destroy($id)
     {
         $magang = Magang::findOrFail($id);
 
-        if ($magang->cv_magang && Storage::disk('public')->exists($magang->cv_magang)) {
-            Storage::disk('public')->delete($magang->cv_magang);
-        }
-
-        if ($magang->nda_file && Storage::disk('public')->exists($magang->nda_file)) {
-            Storage::disk('public')->delete($magang->nda_file);
+        foreach ([
+            $magang->cv_magang,
+            $magang->nda_file,
+            $magang->dpmpt_file,
+            $magang->penilaian_kampus_file,
+            $magang->penilaian_hasil_file,
+        ] as $filePath) {
+            if ($filePath && Storage::disk('public')->exists($filePath)) {
+                Storage::disk('public')->delete($filePath);
+            }
         }
 
         $magang->delete();

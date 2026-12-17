@@ -23,8 +23,17 @@ return [
         'key' => env('POSTMARK_API_KEY'),
     ],
 
+    'brevo' => [
+        'key' => env('BREVO_API_KEY'),
+        'from_address' => env('BREVO_FROM_ADDRESS', env('MAIL_FROM_ADDRESS', '')),
+        'from_name' => env('BREVO_FROM_NAME', env('MAIL_FROM_NAME', 'APTIKA Tools Diskominfo Jabar')),
+    ],
+
     'resend' => [
         'key' => env('RESEND_API_KEY'),
+        'from_address' => env('RESEND_FROM_ADDRESS', env('MAIL_FROM_ADDRESS', 'onboarding@resend.dev')),
+        'from_name' => env('RESEND_FROM_NAME', env('MAIL_FROM_NAME', 'APTIKA Tools Diskominfo Jabar')),
+        'frontend_url' => env('FRONTEND_URL', 'https://aptika-fe.vercel.app'),
     ],
 
     'ses' => [
