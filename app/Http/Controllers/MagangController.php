@@ -435,6 +435,25 @@ class MagangController extends Controller
     {
         $magang = Magang::findOrFail($id);
 
+        // Bersihkan 1 akun yatim (orphan) ber-role 'magang' yang data magangnya sudah terhapus
+        if ($request->filled('email')) {
+            $normalizedEmail = strtolower(trim((string) $request->input('email')));
+            $existingOrphan = User::where('email', $normalizedEmail)
+                ->where('role', 'magang')
+                ->when($magang->user_id, fn ($q) => $q->where('id', '!=', $magang->user_id))
+                ->first();
+
+            if ($existingOrphan) {
+                $stillHasMagang = Magang::where('user_id', $existingOrphan->id)
+                    ->orWhere('email', $existingOrphan->email)
+                    ->exists();
+                if (!$stillHasMagang) {
+                    $existingOrphan->tokens()->delete();
+                    $existingOrphan->delete();
+                }
+            }
+        }
+
         $validated = $request->validate([
             'nama' => 'required|string|max:255',
             'email' => [
