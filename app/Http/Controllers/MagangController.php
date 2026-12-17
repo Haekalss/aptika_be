@@ -419,6 +419,24 @@ class MagangController extends Controller
 
         $validated = $request->validate([
             'nama' => 'required|string|max:255',
+            'email' => [
+                'nullable',
+                'string',
+                'email',
+                'max:255',
+                function ($attribute, $value, $fail) use ($magang) {
+                    if (!$value) {
+                        return;
+                    }
+                    $normalized = strtolower(trim($value));
+                    $exists = User::where('email', $normalized)
+                        ->when($magang->user_id, fn ($q) => $q->where('id', '!=', $magang->user_id))
+                        ->exists();
+                    if ($exists) {
+                        $fail('Email sudah digunakan oleh akun lain.');
+                    }
+                },
+            ],
             'nama_kampus' => 'required|string|max:255',
             'bidang_id' => 'nullable|exists:bidangs,id',
 
@@ -432,6 +450,10 @@ class MagangController extends Controller
             'sertifikat' => 'required|in:Sudah menerima,Belum menerima',
             'keterangan' => 'nullable|string',
         ]);
+
+        if (array_key_exists('email', $validated) && $validated['email'] !== null) {
+            $validated['email'] = strtolower(trim($validated['email']));
+        }
 
         if ($request->hasFile('cv_magang')) {
             if ($magang->cv_magang && Storage::disk('public')->exists($magang->cv_magang)) {
@@ -463,12 +485,62 @@ class MagangController extends Controller
                 ->store('dpmpt-file', 'public');
         }
 
-        $magang->update($validated);
+        $createdUser = null;
+        $plainPassword = null;
+
+        DB::transaction(function () use ($magang, &$validated, &$createdUser, &$plainPassword) {
+            if (!$magang->user_id && !empty($validated['email'])) {
+                $plainPassword = MagangCredentialMailer::generateTemporaryPassword(10);
+                $createdUser = User::create([
+                    'name' => $validated['nama'],
+                    'email' => $validated['email'],
+                    'password' => Hash::make($plainPassword),
+                    'role' => 'magang',
+                    'bidang_id' => $validated['bidang_id'] ?? $magang->bidang_id,
+                    'position' => 'Peserta Magang',
+                    'is_active' => 1,
+                ]);
+                $validated['user_id'] = $createdUser->id;
+            }
+
+            $magang->update($validated);
+
+            if (!$createdUser && $magang->user_id && $magang->user) {
+                $userSync = ['name' => $validated['nama']];
+                if (!empty($validated['email'])) {
+                    $userSync['email'] = $validated['email'];
+                }
+                if (!empty($validated['bidang_id'])) {
+                    $userSync['bidang_id'] = $validated['bidang_id'];
+                }
+                $magang->user->update($userSync);
+            }
+        });
+
         $magang->load(['bidang', 'user']);
+
+        $mailResult = null;
+        if ($createdUser && $plainPassword !== null) {
+            $mailResult = (new MagangCredentialMailer())->sendCredentials(
+                $magang,
+                $createdUser->email,
+                $plainPassword
+            );
+        }
+
+        $emailSent = $mailResult ? (bool) $mailResult['sent'] : false;
+        $message = $createdUser
+            ? ($emailSent
+                ? 'Data diperbarui dan akun Portal Magang berhasil dibuat. Kata sandi login telah dikirim ke email peserta.'
+                : 'Data diperbarui dan akun Portal Magang dibuat, namun pengiriman email kata sandi belum berhasil.')
+            : 'Data berhasil diupdate.';
 
         return response()->json([
             'success' => true,
-            'message' => 'Data berhasil diupdate.',
+            'message' => $message,
+            'account_created' => (bool) $createdUser,
+            'email_sent' => $emailSent,
+            'email_warning' => $mailResult && !$emailSent ? $mailResult['error'] : null,
             'data' => $this->formatMagangItem($magang),
         ]);
     }
