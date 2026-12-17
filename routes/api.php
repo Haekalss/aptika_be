@@ -1402,6 +1402,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         ->group(function () {
             Route::get('/me', [MagangController::class, 'myProfile']);
             Route::post('/upload-nda', [MagangController::class, 'uploadMyNda']);
+            Route::post('/upload-dpmpt', [MagangController::class, 'uploadMyDpmpt']);
+            Route::post('/upload-penilaian-kampus', [MagangController::class, 'uploadMyPenilaianKampus']);
         });
 
 
@@ -1417,6 +1419,14 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
             Route::post(
                 'magang/{id}/upload-nda',
                 [MagangController::class, 'uploadNda']
+            );
+            Route::post(
+                'magang/{id}/upload-dpmpt',
+                [MagangController::class, 'uploadDpmpt']
+            );
+            Route::post(
+                'magang/{id}/penilaian',
+                [MagangController::class, 'submitPenilaian']
             );
 
             Route::apiResource(

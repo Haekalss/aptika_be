@@ -17,6 +17,13 @@ class Magang extends Model
         'tgl_selesai_magang',
         'cv_magang',
         'nda_file',
+        'dpmpt_file',
+        'penilaian_kampus_file',
+        'penilaian_hasil_file',
+        'nilai_akhir',
+        'catatan_penilaian',
+        'dinilai_oleh',
+        'dinilai_at',
         'sertifikat',
         'keterangan',
         'bidang_id',
@@ -30,6 +37,8 @@ class Magang extends Model
     protected $casts = [
         'tgl_mulai_magang' => 'date',
         'tgl_selesai_magang' => 'date',
+        'nilai_akhir' => 'float',
+        'dinilai_at' => 'datetime',
     ];
 
     protected $appends = [
