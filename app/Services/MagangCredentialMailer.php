@@ -66,9 +66,19 @@ class MagangCredentialMailer
             'portalUrl' => $portalUrl,
         ])->render();
 
+        return $this->sendHtmlEmail($email, $magang->nama, $subject, $html);
+    }
+
+    /**
+     * Send any transactional HTML email via Brevo HTTP API, Resend HTTP API, or Laravel Mail fallback.
+     *
+     * @return array{sent: bool, provider: string, error: ?string}
+     */
+    public function sendHtmlEmail(string $email, string $toName, string $subject, string $html): array
+    {
         $brevoKey = trim((string) config('services.brevo.key', ''));
         if ($brevoKey !== '') {
-            return $this->sendViaBrevo($brevoKey, $email, $magang->nama, $subject, $html);
+            return $this->sendViaBrevo($brevoKey, $email, $toName, $subject, $html);
         }
 
         $resendKey = trim((string) config('services.resend.key', ''));
